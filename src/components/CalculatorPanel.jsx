@@ -1,8 +1,9 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   formatDisplayNumber,
   formatExpressionDisplay,
   formatPlainNumber,
+  getLivePreview,
 } from "../utils/calculator";
 import { copyTextToClipboard } from "../utils/storageAndFiles";
 
@@ -132,6 +133,11 @@ export default function CalculatorPanel({
   const formattedResult =
     result === "Error" ? "Error" : result ? formatDisplayNumber(result, 10) : "";
   const plainResult = hasValidResult ? formatPlainNumber(result, 10) : "";
+  const livePreview = useMemo(
+    () => (isEvaluated ? "" : getLivePreview(expression)),
+    [expression, isEvaluated],
+  );
+  const formattedPreview = livePreview ? formatDisplayNumber(livePreview, 10) : "";
 
   const handleCopy = async (mode, text) => {
     const ok = await copyTextToClipboard(text);
@@ -145,8 +151,16 @@ export default function CalculatorPanel({
     <div ref={scopeRef} className="calc-keypad-scope">
       <div className="screen" aria-live="polite">
         <div className="expression-text">{formattedExpression || "0"}</div>
-        <div className={`result-text ${result === "Error" ? "is-error" : ""}`}>
-          {formattedResult ? `= ${formattedResult}` : ""}
+        <div
+          className={`result-text ${result === "Error" ? "is-error" : ""} ${
+            !formattedResult && formattedPreview ? "is-preview" : ""
+          }`}
+        >
+          {formattedResult
+            ? `= ${formattedResult}`
+            : formattedPreview
+              ? `≈ ${formattedPreview}`
+              : ""}
         </div>
       </div>
 

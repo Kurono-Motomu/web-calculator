@@ -317,6 +317,15 @@ textarea {
   font-size: 26px;
 }
 
+.result-text.is-preview {
+  color: #64748b;
+  font-size: 24px;
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+}
+
 .quick-result-actions {
   display: flex;
   flex-wrap: wrap;

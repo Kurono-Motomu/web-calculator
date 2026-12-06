@@ -324,6 +324,23 @@ export function evaluateExpression(expr, { angleMode = "DEG" } = {}) {
 }
 
 /**
+ * Compute a silent live preview while typing before pressing "=".
+ * Returns empty string for plain single numbers or incomplete/invalid expressions.
+ */
+export function getLivePreview(expr, { angleMode = "DEG" } = {}) {
+  if (!expr || !String(expr).trim()) return "";
+
+  const trimmed = String(expr).trim();
+  const bodyWithoutLeadingSign = trimmed.replace(/^[+\-]/, "");
+  const hasOperationOrSymbol = /[+\-×÷*/^()πa-zA-Z]/.test(bodyWithoutLeadingSign);
+  if (!hasOperationOrSymbol) return "";
+
+  const evaluated = evaluateExpression(trimmed, { angleMode });
+  if (!evaluated || evaluated === "Error") return "";
+  return evaluated;
+}
+
+/**
  * Format numeric values cleanly with thousand separators for display.
  * Switches to scientific format for extreme magnitudes (< 1e-9 or >= 1e15).
  */

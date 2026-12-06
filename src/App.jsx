@@ -389,22 +389,35 @@ export default function App() {
   }, [handleClear, isEvaluated]);
 
   const handleEqual = useCallback(() => {
-    if (!expression || isEvaluated) return;
+    if (!expression) return;
     const res = evaluateExpression(expression, { angleMode });
+    const wasEvaluated = isEvaluated;
     setResult(res);
     setIsEvaluated(true);
 
     if (res && res !== "Error") {
-      const newEntry = {
-        id: createId("hist"),
-        kind: calcMode === "advance" ? "advance" : "basic",
-        expression,
-        result: formatDisplayNumber(res, 10),
-        rawResult: res,
-        note: "",
-        timestamp: new Date().toISOString(),
-      };
-      setHistory((prev) => [newEntry, ...prev]);
+      const nextKind = calcMode === "advance" ? "advance" : "basic";
+      setHistory((prev) => {
+        const top = prev[0];
+        if (
+          wasEvaluated &&
+          top &&
+          top.expression === expression &&
+          top.rawResult === res
+        ) {
+          return prev;
+        }
+        const newEntry = {
+          id: createId("hist"),
+          kind: nextKind,
+          expression,
+          result: formatDisplayNumber(res, 10),
+          rawResult: res,
+          note: "",
+          timestamp: new Date().toISOString(),
+        };
+        return [newEntry, ...prev];
+      });
     }
   }, [angleMode, calcMode, expression, isEvaluated]);
 

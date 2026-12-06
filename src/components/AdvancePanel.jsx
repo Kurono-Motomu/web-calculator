@@ -4,6 +4,7 @@ import {
   formatDisplayNumber,
   formatExpressionDisplay,
   formatPlainNumber,
+  getLivePreview,
 } from "../utils/calculator";
 import { copyTextToClipboard } from "../utils/storageAndFiles";
 import {
@@ -229,6 +230,11 @@ export default function AdvancePanel({
   const formattedResult =
     result === "Error" ? "Error" : result ? formatDisplayNumber(result, 10) : "";
   const plainResult = hasValidResult ? formatPlainNumber(result, 10) : "";
+  const livePreview = useMemo(
+    () => (isEvaluated ? "" : getLivePreview(expression, { angleMode })),
+    [angleMode, expression, isEvaluated],
+  );
+  const formattedPreview = livePreview ? formatDisplayNumber(livePreview, 10) : "";
   const sciInfo = useMemo(
     () => (hasValidResult ? formatScientificAndSi(result) : null),
     [hasValidResult, result],
@@ -314,8 +320,16 @@ export default function AdvancePanel({
         <>
           <div className="screen" aria-live="polite">
             <div className="expression-text">{formattedExpression || "0"}</div>
-            <div className={`result-text ${result === "Error" ? "is-error" : ""}`}>
-              {formattedResult ? `= ${formattedResult}` : ""}
+            <div
+              className={`result-text ${result === "Error" ? "is-error" : ""} ${
+                !formattedResult && formattedPreview ? "is-preview" : ""
+              }`}
+            >
+              {formattedResult
+                ? `= ${formattedResult}`
+                : formattedPreview
+                  ? `≈ ${formattedPreview}`
+                  : ""}
             </div>
             {sciInfo && (
               <div className="sci-readout-line">
