@@ -1,1 +1,1 @@
-# react-calculator
+# web-calculator

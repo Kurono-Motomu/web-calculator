@@ -144,7 +144,7 @@ function normalizeNoteItem(item) {
 
 export function buildWorkspacePayload({ history, notes, activeNoteId }) {
   return {
-    app: "react-calculator",
+    app: "web-calculator",
     schemaVersion: WORKSPACE_SCHEMA_VERSION,
     exportedAt: new Date().toISOString(),
     activeNoteId: activeNoteId || notes[0]?.id || null,
