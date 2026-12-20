@@ -1,5 +1,10 @@
 import React, { useState } from "react";
-import { downloadTextFile, formatThaiDateTime, getDateFilenameStamp } from "../utils/storageAndFiles";
+import {
+  copyTextToClipboard,
+  downloadTextFile,
+  formatThaiDateTime,
+  getDateFilenameStamp,
+} from "../utils/storageAndFiles";
 import { formatDisplayNumber, formatExpressionDisplay } from "../utils/calculator";
 
 export default function NotesPanel({
@@ -9,10 +14,14 @@ export default function NotesPanel({
   textareaRef,
   lastCalcExpression,
   lastCalcResult,
+  canUndo,
+  canRedo,
   onSelectNote,
   onCreateNote,
   onDeleteNote,
   onUpdateNote,
+  onUndoNote,
+  onRedoNote,
   onInsertText,
 }) {
   const [copied, setCopied] = useState(false);
@@ -28,12 +37,30 @@ export default function NotesPanel({
     const fullText = activeNote.title
       ? `${activeNote.title}\n${"-".repeat(24)}\n${activeNote.content}`
       : activeNote.content;
-    try {
-      await navigator.clipboard.writeText(fullText);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 1800);
-    } catch {
-      // Fallback ignored if clipboard permissions are blocked
+    const ok = await copyTextToClipboard(fullText);
+    if (!ok) return;
+    setCopied(true);
+    setTimeout(() => setCopied(false), 1800);
+  };
+
+  const handleEditorKeyDown = (e) => {
+    const mod = e.ctrlKey || e.metaKey;
+    if (!mod || e.altKey) return;
+    const key = e.key.toLowerCase();
+
+    if (key === "z" && !e.shiftKey) {
+      if (canUndo) {
+        e.preventDefault();
+        onUndoNote(activeNote.id);
+      }
+      return;
+    }
+
+    if (key === "y" || (key === "z" && e.shiftKey)) {
+      if (canRedo) {
+        e.preventDefault();
+        onRedoNote(activeNote.id);
+      }
     }
   };
 
@@ -113,7 +140,8 @@ export default function NotesPanel({
           type="text"
           className="text-input note-title-input"
           value={activeNote.title}
-          onChange={(e) => onUpdateNote(activeNote.id, { title: e.target.value })}
+          onChange={(e) => onUpdateNote(activeNote.id, { title: e.target.value }, { field: "title" })}
+          onKeyDown={handleEditorKeyDown}
           placeholder="ตั้งชื่อหัวข้อบันทึก เช่น สรุปค่าใช้จ่าย..."
           aria-label="หัวข้อบันทึก"
         />
@@ -152,6 +180,24 @@ export default function NotesPanel({
 
       {/* Quick insert & export toolbar */}
       <div className="note-toolbar">
+        <button
+          type="button"
+          className="chip-btn"
+          onClick={() => onUndoNote(activeNote.id)}
+          disabled={!canUndo}
+          title="ย้อนกลับการแก้ไขโน้ต (Ctrl+Z)"
+        >
+          ↶ ย้อนกลับ
+        </button>
+        <button
+          type="button"
+          className="chip-btn"
+          onClick={() => onRedoNote(activeNote.id)}
+          disabled={!canRedo}
+          title="ทำซ้ำการแก้ไขโน้ต (Ctrl+Y)"
+        >
+          ↷ ทำซ้ำ
+        </button>
         {hasValidCalc && (
           <button
             type="button"
@@ -183,7 +229,10 @@ export default function NotesPanel({
         ref={textareaRef}
         className="note-textarea"
         value={activeNote.content}
-        onChange={(e) => onUpdateNote(activeNote.id, { content: e.target.value })}
+        onChange={(e) =>
+          onUpdateNote(activeNote.id, { content: e.target.value }, { field: "content" })
+        }
+        onKeyDown={handleEditorKeyDown}
         placeholder={
           "พิมพ์จดบันทึกระหว่างคำนวณได้เลย...\n" +
           "• กด '+ ส่งเข้าโน้ต' จากเครื่องคิดเลข ค่าเงิน หรือประวัติ เพื่อแทรกตัวเลขอัตโนมัติ\n" +

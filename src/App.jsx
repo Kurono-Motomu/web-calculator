@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import "./App.css";
 import AdvancePanel from "./components/AdvancePanel";
 import CalculatorPanel from "./components/CalculatorPanel";
@@ -16,19 +16,26 @@ import {
   readCachedRates,
 } from "./utils/currencyApi";
 import {
+  applyNoteRedo,
+  applyNoteUndo,
   buildHistoryCsv,
   buildWorkspacePayload,
+  computeWorkspaceHash,
   createDefaultNote,
   createId,
   downloadTextFile,
   formatThaiDateTime,
   getDateFilenameStamp,
+  isWorkspaceBlank,
   loadCurrencyPrefs,
   loadHistory,
+  loadLastSavedHash,
   loadNotesState,
   parseImportedWorkspace,
+  pushNoteUndoSnapshot,
   saveCurrencyPrefs,
   saveHistory,
+  saveLastSavedHash,
   saveNotesState,
   supportsFileSystemAccess,
 } from "./utils/storageAndFiles";
@@ -73,6 +80,26 @@ export default function App() {
   const initialNotes = useRef(loadNotesState());
   const [notes, setNotes] = useState(initialNotes.current.notes);
   const [activeNoteId, setActiveNoteId] = useState(initialNotes.current.activeNoteId);
+  const [noteUndoMap, setNoteUndoMap] = useState({});
+
+  // Unsaved file tracking state
+  const [lastSavedHash, setLastSavedHash] = useState(() => loadLastSavedHash());
+  const initialHashRef = useRef(null);
+  const currentWorkspaceHash = useMemo(
+    () => computeWorkspaceHash(history, notes),
+    [history, notes],
+  );
+  if (initialHashRef.current === null) {
+    initialHashRef.current = currentWorkspaceHash;
+  }
+  const workspaceIsBlank = useMemo(
+    () => isWorkspaceBlank(history, notes),
+    [history, notes],
+  );
+  const hasUnsavedFileChanges =
+    !workspaceIsBlank && currentWorkspaceHash !== lastSavedHash;
+  const dirtyInThisSession =
+    hasUnsavedFileChanges && currentWorkspaceHash !== initialHashRef.current;
 
   // File management & UI feedback state
   const [linkedFileHandle, setLinkedFileHandle] = useState(null);
@@ -83,6 +110,7 @@ export default function App() {
   const fileInputRef = useRef(null);
   const noteTextareaRef = useRef(null);
   const toastTimerRef = useRef(null);
+  const saveShortcutRef = useRef(null);
 
   const showToast = useCallback((message, tone = "info") => {
     setToast({ message, tone });
@@ -110,6 +138,31 @@ export default function App() {
   useEffect(() => {
     saveCurrencyPrefs({ fromCurrency, toCurrency, watchlistBase });
   }, [fromCurrency, toCurrency, watchlistBase]);
+
+  // Warn before closing tab if user made changes in this session not yet exported to .json
+  useEffect(() => {
+    if (!dirtyInThisSession) return undefined;
+    const handleBeforeUnload = (e) => {
+      e.preventDefault();
+      e.returnValue = "";
+    };
+    window.addEventListener("beforeunload", handleBeforeUnload);
+    return () => window.removeEventListener("beforeunload", handleBeforeUnload);
+  }, [dirtyInThisSession]);
+
+  // Support Ctrl+S / Cmd+S to save .json workspace quickly
+  useEffect(() => {
+    const handleKeyDown = (e) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
+        e.preventDefault();
+        if (saveShortcutRef.current) {
+          saveShortcutRef.current();
+        }
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, []);
 
   // Fetch daily rates on entering currency mode (honors cache until next scheduled update)
   useEffect(() => {
@@ -525,6 +578,9 @@ export default function App() {
 
   // Notes handlers
   const activeNote = notes.find((n) => n.id === activeNoteId) || notes[0];
+  const activeNoteStack = activeNote ? noteUndoMap[activeNote.id] : null;
+  const canUndoActiveNote = Boolean(activeNoteStack?.past?.length);
+  const canRedoActiveNote = Boolean(activeNoteStack?.future?.length);
 
   const handleSelectNote = (id) => {
     setActiveNoteId(id);
@@ -536,21 +592,106 @@ export default function App() {
     setActiveNoteId(newNote.id);
   };
 
-  const handleUpdateNote = (id, patch) => {
+  const handleUpdateNote = (id, patch, options = {}) => {
+    const currentNote = notes.find((n) => n.id === id);
+    if (!currentNote) return;
+
+    const nextTitle = patch.title !== undefined ? patch.title : currentNote.title;
+    const nextContent = patch.content !== undefined ? patch.content : currentNote.content;
+    if (nextTitle === currentNote.title && nextContent === currentNote.content) {
+      return;
+    }
+
+    const field =
+      options.field ||
+      (patch.title !== undefined && patch.content === undefined
+        ? "title"
+        : patch.content !== undefined && patch.title === undefined
+          ? "content"
+          : "action");
+
+    setNoteUndoMap((prev) => ({
+      ...prev,
+      [id]: pushNoteUndoSnapshot(
+        prev[id],
+        { title: currentNote.title, content: currentNote.content },
+        { field, forceCheckpoint: Boolean(options.forceCheckpoint) },
+      ),
+    }));
+
     const now = new Date().toISOString();
     setNotes((prev) =>
       prev.map((note) => (note.id === id ? { ...note, ...patch, updatedAt: now } : note)),
     );
   };
 
+  const handleUndoNote = (id) => {
+    const currentNote = notes.find((n) => n.id === id);
+    if (!currentNote) return;
+    const resultUndo = applyNoteUndo(noteUndoMap[id], {
+      title: currentNote.title,
+      content: currentNote.content,
+    });
+    if (!resultUndo) return;
+
+    setNoteUndoMap((prev) => ({ ...prev, [id]: resultUndo.nextStack }));
+    const now = new Date().toISOString();
+    setNotes((prev) =>
+      prev.map((note) =>
+        note.id === id
+          ? {
+              ...note,
+              title: resultUndo.snapshot.title,
+              content: resultUndo.snapshot.content,
+              updatedAt: now,
+            }
+          : note,
+      ),
+    );
+  };
+
+  const handleRedoNote = (id) => {
+    const currentNote = notes.find((n) => n.id === id);
+    if (!currentNote) return;
+    const resultRedo = applyNoteRedo(noteUndoMap[id], {
+      title: currentNote.title,
+      content: currentNote.content,
+    });
+    if (!resultRedo) return;
+
+    setNoteUndoMap((prev) => ({ ...prev, [id]: resultRedo.nextStack }));
+    const now = new Date().toISOString();
+    setNotes((prev) =>
+      prev.map((note) =>
+        note.id === id
+          ? {
+              ...note,
+              title: resultRedo.snapshot.title,
+              content: resultRedo.snapshot.content,
+              updatedAt: now,
+            }
+          : note,
+      ),
+    );
+  };
+
   const handleDeleteNote = (id) => {
     if (notes.length <= 1) {
-      handleUpdateNote(id, { title: "บันทึกการคำนวณ", content: "" });
-      showToast("ล้างข้อความในโน้ตแล้ว");
+      handleUpdateNote(
+        id,
+        { title: "บันทึกการคำนวณ", content: "" },
+        { field: "clear", forceCheckpoint: true },
+      );
+      showToast("ล้างข้อความในโน้ตแล้ว (กด ย้อนกลับ เพื่อกู้คืนได้)");
       return;
     }
     const remaining = notes.filter((n) => n.id !== id);
     setNotes(remaining);
+    setNoteUndoMap((prev) => {
+      const next = { ...prev };
+      delete next[id];
+      return next;
+    });
     if (activeNoteId === id && remaining[0]) {
       setActiveNoteId(remaining[0].id);
     }
@@ -576,7 +717,11 @@ export default function App() {
       nextContent = `${activeNote.content}${separator}${text}`;
     }
 
-    handleUpdateNote(activeNote.id, { content: nextContent });
+    handleUpdateNote(
+      activeNote.id,
+      { content: nextContent },
+      { field: "insert", forceCheckpoint: true },
+    );
     showToast("เพิ่มข้อมูลลงในหน้าต่างโน้ตแล้ว", "success");
   };
 
@@ -587,6 +732,12 @@ export default function App() {
         ? formatExpressionDisplay(item.expression)
         : item.expression;
     handleInsertTextToNote(`${exprLabel} = ${item.result}${noteSuffix}`);
+  };
+
+  const markWorkspaceSaved = (hash = currentWorkspaceHash) => {
+    setLastSavedHash(hash);
+    saveLastSavedHash(hash);
+    initialHashRef.current = hash;
   };
 
   // File Save / Open / Export handlers
@@ -601,6 +752,7 @@ export default function App() {
       const writable = await linkedFileHandle.createWritable();
       await writable.write(payload);
       await writable.close();
+      markWorkspaceSaved();
       showToast(`บันทึกทับไฟล์ "${linkedFileName}" เรียบร้อย`, "success");
     } catch (err) {
       if (err && err.name === "AbortError") return;
@@ -633,6 +785,7 @@ export default function App() {
         await writable.close();
         setLinkedFileHandle(handle);
         setLinkedFileName(handle.name);
+        markWorkspaceSaved();
         showToast(`บันทึกไฟล์ "${handle.name}" เรียบร้อย`, "success");
         return;
       } catch (err) {
@@ -642,7 +795,16 @@ export default function App() {
     }
 
     downloadTextFile(defaultName, payload, "application/json;charset=utf-8");
+    markWorkspaceSaved();
     showToast(`ดาวน์โหลดไฟล์ "${defaultName}" แล้ว`, "success");
+  };
+
+  saveShortcutRef.current = () => {
+    if (linkedFileHandle) {
+      handleSaveToExistingHandle();
+    } else {
+      handleSaveWorkspaceJson();
+    }
   };
 
   const processImportedText = (text, fileName, fileHandle = null) => {
@@ -672,6 +834,8 @@ export default function App() {
       setHistory(imported.history);
       setNotes(nextNotes);
       setActiveNoteId(hasMatchingActive ? imported.activeNoteId : nextNotes[0].id);
+      setNoteUndoMap({});
+      markWorkspaceSaved(computeWorkspaceHash(imported.history, nextNotes));
     } else {
       // Merge while preserving unique IDs
       setHistory((prev) => {
@@ -752,6 +916,23 @@ export default function App() {
           <div className="brand-title-row">
             <h1 className="app-title">Web Calculator</h1>
             <span className="badge">PRO WORKSPACE</span>
+            {hasUnsavedFileChanges ? (
+              <span
+                className="save-status-pill is-unsaved"
+                title="บันทึกอัตโนมัติในเบราว์เซอร์แล้ว แต่ยังไม่ได้เซฟลงไฟล์ .json (กด Ctrl+S เพื่อเซฟ)"
+              >
+                ● ยังไม่เซฟลงไฟล์ .json
+              </span>
+            ) : (
+              !workspaceIsBlank && (
+                <span
+                  className="save-status-pill is-saved"
+                  title="ข้อมูลล่าสุดถูกบันทึกเป็นไฟล์ .json แล้ว"
+                >
+                  ✓ เซฟไฟล์แล้ว
+                </span>
+              )
+            )}
           </div>
           <p className="brand-subtitle">
             คำนวณ • อัตราแลกเปลี่ยนรายวัน • ประวัติ &amp; หน้าต่างจดโน้ต
@@ -771,19 +952,25 @@ export default function App() {
           {linkedFileHandle && (
             <button
               type="button"
-              className="toolbar-btn toolbar-btn-primary"
+              className={`toolbar-btn toolbar-btn-primary ${hasUnsavedFileChanges ? "has-unsaved" : ""}`}
               onClick={handleSaveToExistingHandle}
-              title={`บันทึกทับไฟล์ ${linkedFileName}`}
+              title={`บันทึกทับไฟล์ ${linkedFileName} (Ctrl+S)`}
             >
+              {hasUnsavedFileChanges && <span className="unsaved-dot" aria-hidden="true" />}
               บันทึกทับไฟล์
             </button>
           )}
           <button
             type="button"
-            className="toolbar-btn toolbar-btn-primary"
+            className={`toolbar-btn toolbar-btn-primary ${
+              hasUnsavedFileChanges && !linkedFileHandle ? "has-unsaved" : ""
+            }`}
             onClick={handleSaveWorkspaceJson}
-            title="บันทึกประวัติและโน้ตทั้งหมดเป็นไฟล์ .json เพื่อเปิดกลับมาจดต่อภายหลัง"
+            title="บันทึกประวัติและโน้ตทั้งหมดเป็นไฟล์ .json เพื่อเปิดกลับมาจดต่อภายหลัง (Ctrl+S)"
           >
+            {hasUnsavedFileChanges && !linkedFileHandle && (
+              <span className="unsaved-dot" aria-hidden="true" />
+            )}
             เซฟไฟล์ (.json)
           </button>
           <button
@@ -1009,10 +1196,14 @@ export default function App() {
             textareaRef={noteTextareaRef}
             lastCalcExpression={expression}
             lastCalcResult={result}
+            canUndo={canUndoActiveNote}
+            canRedo={canRedoActiveNote}
             onSelectNote={handleSelectNote}
             onCreateNote={handleCreateNote}
             onDeleteNote={handleDeleteNote}
             onUpdateNote={handleUpdateNote}
+            onUndoNote={handleUndoNote}
+            onRedoNote={handleRedoNote}
             onInsertText={handleInsertTextToNote}
           />
         </div>

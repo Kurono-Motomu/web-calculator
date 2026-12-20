@@ -2,8 +2,10 @@ const HISTORY_STORAGE_KEY = "react_calc_history_v1";
 const NOTES_STORAGE_KEY = "react_calc_notes_v1";
 const ACTIVE_NOTE_STORAGE_KEY = "react_calc_active_note_v1";
 const CURRENCY_PREFS_STORAGE_KEY = "react_calc_currency_prefs_v1";
+const LAST_SAVED_HASH_STORAGE_KEY = "react_calc_last_saved_hash_v1";
 
 export const WORKSPACE_SCHEMA_VERSION = 1;
+export const MAX_NOTE_UNDO_STEPS = 50;
 
 export function createId(prefix = "id") {
   if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
@@ -303,4 +305,167 @@ export async function copyTextToClipboard(text) {
     }
   }
   return false;
+}
+
+/**
+ * Determine whether the workspace has no user data yet (empty history and
+ * a single untouched default note).
+ */
+export function isWorkspaceBlank(history, notes) {
+  return (
+    (!history || history.length === 0) &&
+    Array.isArray(notes) &&
+    notes.length === 1 &&
+    notes[0].content.trim() === "" &&
+    notes[0].title === "บันทึกการคำนวณ"
+  );
+}
+
+/**
+ * Compute a lightweight deterministic FNV-1a hash of the semantic workspace
+ * state (history + note ids/titles/contents) for unsaved-file detection.
+ */
+export function computeWorkspaceHash(history, notes) {
+  const canonical = JSON.stringify({
+    history: (history || []).map((item) => ({
+      id: item.id,
+      kind: item.kind,
+      expression: item.expression,
+      result: item.result,
+      rawResult: item.rawResult,
+      note: item.note || "",
+      timestamp: item.timestamp,
+    })),
+    notes: (notes || []).map((n) => ({
+      id: n.id,
+      title: n.title || "",
+      content: n.content || "",
+    })),
+  });
+
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < canonical.length; i += 1) {
+    hash ^= canonical.charCodeAt(i);
+    hash = Math.imul(hash, 0x01000193);
+  }
+  return `${(hash >>> 0).toString(16)}_${canonical.length}`;
+}
+
+export function loadLastSavedHash() {
+  try {
+    return localStorage.getItem(LAST_SAVED_HASH_STORAGE_KEY) || null;
+  } catch {
+    return null;
+  }
+}
+
+export function saveLastSavedHash(hash) {
+  try {
+    if (hash) {
+      localStorage.setItem(LAST_SAVED_HASH_STORAGE_KEY, hash);
+    } else {
+      localStorage.removeItem(LAST_SAVED_HASH_STORAGE_KEY);
+    }
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+/**
+ * Push a snapshot into a per-note Undo stack with optional coalescing for
+ * rapid continuous typing bursts.
+ */
+export function pushNoteUndoSnapshot(
+  stack = { past: [], future: [], lastEditAt: 0, lastField: null },
+  snapshot,
+  { field = "action", nowMs = Date.now(), forceCheckpoint = false, coalesceMs = 800 } = {},
+) {
+  const past = Array.isArray(stack.past) ? stack.past : [];
+  const lastEntry = past[past.length - 1];
+
+  const isSameAsLast =
+    lastEntry &&
+    lastEntry.title === snapshot.title &&
+    lastEntry.content === snapshot.content;
+
+  if (isSameAsLast && stack.future?.length === 0) {
+    return {
+      past,
+      future: [],
+      lastEditAt: nowMs,
+      lastField: field,
+    };
+  }
+
+  const canCoalesce =
+    !forceCheckpoint &&
+    field === stack.lastField &&
+    (field === "content" || field === "title") &&
+    past.length > 0 &&
+    nowMs - (stack.lastEditAt || 0) < coalesceMs;
+
+  if (canCoalesce) {
+    return {
+      past,
+      future: [],
+      lastEditAt: nowMs,
+      lastField: field,
+    };
+  }
+
+  const nextPast = [
+    ...past,
+    { title: snapshot.title || "", content: snapshot.content || "" },
+  ].slice(-MAX_NOTE_UNDO_STEPS);
+
+  return {
+    past: nextPast,
+    future: [],
+    lastEditAt: nowMs,
+    lastField: field,
+  };
+}
+
+export function applyNoteUndo(stack, currentSnapshot) {
+  const past = Array.isArray(stack?.past) ? stack.past : [];
+  if (past.length === 0) return null;
+
+  const target = past[past.length - 1];
+  const nextPast = past.slice(0, -1);
+  const nextFuture = [
+    { title: currentSnapshot.title || "", content: currentSnapshot.content || "" },
+    ...(Array.isArray(stack?.future) ? stack.future : []),
+  ].slice(0, MAX_NOTE_UNDO_STEPS);
+
+  return {
+    snapshot: target,
+    nextStack: {
+      past: nextPast,
+      future: nextFuture,
+      lastEditAt: 0,
+      lastField: null,
+    },
+  };
+}
+
+export function applyNoteRedo(stack, currentSnapshot) {
+  const future = Array.isArray(stack?.future) ? stack.future : [];
+  if (future.length === 0) return null;
+
+  const target = future[0];
+  const nextFuture = future.slice(1);
+  const nextPast = [
+    ...(Array.isArray(stack?.past) ? stack.past : []),
+    { title: currentSnapshot.title || "", content: currentSnapshot.content || "" },
+  ].slice(-MAX_NOTE_UNDO_STEPS);
+
+  return {
+    snapshot: target,
+    nextStack: {
+      past: nextPast,
+      future: nextFuture,
+      lastEditAt: 0,
+      lastField: null,
+    },
+  };
 }
