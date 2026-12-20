@@ -60,6 +60,10 @@ export default function App() {
   const [fromCurrency, setFromCurrency] = useState(initialPrefs.current.fromCurrency);
   const [toCurrency, setToCurrency] = useState(initialPrefs.current.toCurrency);
   const [watchlistBase, setWatchlistBase] = useState(initialPrefs.current.watchlistBase);
+  const [pinnedCurrencies, setPinnedCurrencies] = useState(
+    initialPrefs.current.pinnedCurrencies,
+  );
+  const [feePercent, setFeePercent] = useState(initialPrefs.current.feePercent);
 
   const [ratesState, setRatesState] = useState(() => {
     const cached = readCachedRates();
@@ -136,8 +140,14 @@ export default function App() {
   }, [notes, activeNoteId]);
 
   useEffect(() => {
-    saveCurrencyPrefs({ fromCurrency, toCurrency, watchlistBase });
-  }, [fromCurrency, toCurrency, watchlistBase]);
+    saveCurrencyPrefs({
+      fromCurrency,
+      toCurrency,
+      watchlistBase,
+      pinnedCurrencies,
+      feePercent,
+    });
+  }, [feePercent, fromCurrency, pinnedCurrencies, toCurrency, watchlistBase]);
 
   // Warn before closing tab if user made changes in this session not yet exported to .json
   useEffect(() => {
@@ -516,6 +526,14 @@ export default function App() {
   );
 
   // History handlers
+  const handleTogglePinCurrency = useCallback((code) => {
+    const upper = String(code || "").toUpperCase();
+    if (!upper) return;
+    setPinnedCurrencies((prev) =>
+      prev.includes(upper) ? prev.filter((c) => c !== upper) : [upper, ...prev],
+    );
+  }, []);
+
   const handleSaveConversionToHistory = ({ expression: expr, result: resLabel, rawResult }) => {
     const entry = {
       id: createId("hist"),
@@ -1166,6 +1184,10 @@ export default function App() {
               }}
               watchlistBase={watchlistBase}
               onWatchlistBaseChange={setWatchlistBase}
+              pinnedCurrencies={pinnedCurrencies}
+              onTogglePinCurrency={handleTogglePinCurrency}
+              feePercent={feePercent}
+              onFeePercentChange={setFeePercent}
               ratesState={ratesState}
               onRefreshRates={handleRefreshRates}
               lastCalcResult={result}

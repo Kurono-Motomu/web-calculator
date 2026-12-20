@@ -80,20 +80,42 @@ export function saveNotesState(notes, activeNoteId) {
   }
 }
 
+export const DEFAULT_PINNED_CURRENCIES = ["USD", "JPY", "EUR"];
+
 export function loadCurrencyPrefs() {
   const defaults = {
     fromCurrency: "USD",
     toCurrency: "THB",
     watchlistBase: "THB",
+    pinnedCurrencies: DEFAULT_PINNED_CURRENCIES,
+    feePercent: "0",
   };
   try {
     const raw = localStorage.getItem(CURRENCY_PREFS_STORAGE_KEY);
     if (!raw) return defaults;
     const parsed = JSON.parse(raw);
+    const pinnedCurrencies = Array.isArray(parsed.pinnedCurrencies)
+      ? Array.from(
+          new Set(
+            parsed.pinnedCurrencies
+              .filter((code) => typeof code === "string" && code.trim())
+              .map((code) => code.trim().toUpperCase()),
+          ),
+        )
+      : DEFAULT_PINNED_CURRENCIES;
+
+    const feeRaw = parsed.feePercent;
+    const feeStr =
+      typeof feeRaw === "string" || typeof feeRaw === "number"
+        ? String(feeRaw)
+        : "0";
+
     return {
       fromCurrency: typeof parsed.fromCurrency === "string" ? parsed.fromCurrency : "USD",
       toCurrency: typeof parsed.toCurrency === "string" ? parsed.toCurrency : "THB",
       watchlistBase: typeof parsed.watchlistBase === "string" ? parsed.watchlistBase : "THB",
+      pinnedCurrencies,
+      feePercent: feeStr,
     };
   } catch {
     return defaults;

@@ -2,9 +2,10 @@ import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "re
 import {
   EXCHANGE_API_ATTRIBUTION,
   POPULAR_CURRENCIES,
-  convertCurrencyAmount,
+  calculateConversionWithFee,
   getCurrencyMeta,
   getUnitRate,
+  sortCurrenciesWithPins,
 } from "../utils/currencyApi";
 import {
   formatDecimalInputString,
@@ -14,6 +15,7 @@ import {
 import { copyTextToClipboard, formatThaiDateTime } from "../utils/storageAndFiles";
 
 const QUICK_AMOUNTS = ["1", "100", "1000", "10000"];
+const FEE_PRESETS = ["0", "1", "2", "2.5", "3"];
 
 export default function CurrencyPanel({
   amountText,
@@ -25,6 +27,10 @@ export default function CurrencyPanel({
   onSwapCurrencies,
   watchlistBase,
   onWatchlistBaseChange,
+  pinnedCurrencies = [],
+  onTogglePinCurrency,
+  feePercent = "0",
+  onFeePercentChange,
   ratesState,
   onRefreshRates,
   lastCalcResult,
@@ -33,6 +39,7 @@ export default function CurrencyPanel({
 }) {
   const [searchQuery, setSearchQuery] = useState("");
   const [watchlistDirection, setWatchlistDirection] = useState("toBase"); // "toBase": 1 foreign = X base
+  const [pinnedOnly, setPinnedOnly] = useState(false);
   const [copiedMode, setCopiedMode] = useState(null);
 
   const amountInputRef = useRef(null);
@@ -46,6 +53,7 @@ export default function CurrencyPanel({
   }, []);
 
   const rates = ratesState.data?.rates || null;
+  const pinnedSet = useMemo(() => new Set(pinnedCurrencies), [pinnedCurrencies]);
 
   const formattedAmountInput = useMemo(
     () => formatDecimalInputString(amountText),
@@ -106,13 +114,30 @@ export default function CurrencyPanel({
     onAmountChange(cleaned);
   };
 
-  const { popularList, otherList, allCurrencies } = useMemo(() => {
+  const handleFeeInputChange = (e) => {
+    const val = e.target.value;
+    if (val === "") {
+      onFeePercentChange("0");
+      return;
+    }
+    const num = Number(val);
+    if (!Number.isFinite(num) || num < 0) return;
+    if (num > 100) {
+      onFeePercentChange("100");
+      return;
+    }
+    onFeePercentChange(val);
+  };
+
+  const { pinnedList, popularList, otherList, allCurrencies } = useMemo(() => {
     const popularCodes = new Set(POPULAR_CURRENCIES.map((c) => c.code));
     if (!rates) {
+      const pinned = pinnedCurrencies.map((code) => getCurrencyMeta(code));
       return {
+        pinnedList: pinned,
         popularList: POPULAR_CURRENCIES,
         otherList: [],
-        allCurrencies: POPULAR_CURRENCIES,
+        allCurrencies: sortCurrenciesWithPins(POPULAR_CURRENCIES, pinnedCurrencies),
       };
     }
 
@@ -123,12 +148,19 @@ export default function CurrencyPanel({
       .sort()
       .map((code) => getCurrencyMeta(code));
 
+    const all = [...popular, ...others];
+    const allByCode = new Map(all.map((item) => [item.code, item]));
+    const pinned = pinnedCurrencies
+      .map((code) => allByCode.get(code))
+      .filter(Boolean);
+
     return {
+      pinnedList: pinned,
       popularList: popular,
       otherList: others,
-      allCurrencies: [...popular, ...others],
+      allCurrencies: all,
     };
-  }, [rates]);
+  }, [pinnedCurrencies, rates]);
 
   const numericAmount = useMemo(() => {
     if (!amountText) return 0;
@@ -136,15 +168,16 @@ export default function CurrencyPanel({
     return Number.isFinite(parsed) && parsed >= 0 ? parsed : NaN;
   }, [amountText]);
 
-  const convertedValue = useMemo(() => {
+  const conversion = useMemo(() => {
     if (!rates || Number.isNaN(numericAmount)) return null;
-    return convertCurrencyAmount(numericAmount, fromCurrency, toCurrency, rates);
-  }, [rates, numericAmount, fromCurrency, toCurrency]);
-
-  const unitRateForward = useMemo(() => {
-    if (!rates) return null;
-    return getUnitRate(fromCurrency, toCurrency, rates);
-  }, [rates, fromCurrency, toCurrency]);
+    return calculateConversionWithFee({
+      amount: numericAmount,
+      fromCode: fromCurrency,
+      toCode: toCurrency,
+      rates,
+      feePercent,
+    });
+  }, [feePercent, fromCurrency, numericAmount, rates, toCurrency]);
 
   const unitRateReverse = useMemo(() => {
     if (!rates) return null;
@@ -153,8 +186,22 @@ export default function CurrencyPanel({
 
   const filteredWatchlist = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    const baseList = q ? allCurrencies : popularList;
-    return baseList
+    let baseList;
+    if (pinnedOnly) {
+      baseList = pinnedList;
+    } else if (q) {
+      baseList = allCurrencies;
+    } else {
+      // Include pinned currencies even if not in default POPULAR_CURRENCIES
+      const combinedMap = new Map();
+      for (const item of pinnedList) combinedMap.set(item.code, item);
+      for (const item of popularList) {
+        if (!combinedMap.has(item.code)) combinedMap.set(item.code, item);
+      }
+      baseList = Array.from(combinedMap.values());
+    }
+
+    const filtered = baseList
       .filter((item) => item.code !== watchlistBase)
       .filter((item) => {
         if (!q) return true;
@@ -164,38 +211,59 @@ export default function CurrencyPanel({
           item.enName.toLowerCase().includes(q)
         );
       });
-  }, [allCurrencies, popularList, searchQuery, watchlistBase]);
+
+    return sortCurrenciesWithPins(filtered, pinnedCurrencies);
+  }, [
+    allCurrencies,
+    pinnedCurrencies,
+    pinnedList,
+    pinnedOnly,
+    popularList,
+    searchQuery,
+    watchlistBase,
+  ]);
 
   const fromMeta = getCurrencyMeta(fromCurrency);
   const toMeta = getCurrencyMeta(toCurrency);
   const hasValidCalcResult =
     lastCalcResult && lastCalcResult !== "Error" && Number(lastCalcResult) >= 0;
 
-  const formattedConverted =
-    convertedValue !== null ? formatDisplayNumber(convertedValue, 4) : "-";
-  const plainConverted =
-    convertedValue !== null ? formatPlainNumber(convertedValue, 4) : "";
+  const hasFee = Boolean(conversion && conversion.feePercent > 0);
+  const formattedTotal =
+    conversion !== null ? formatDisplayNumber(conversion.totalAmount, 4) : "-";
+  const plainTotal =
+    conversion !== null ? formatPlainNumber(conversion.totalAmount, 4) : "";
+  const formattedBase =
+    conversion !== null ? formatDisplayNumber(conversion.baseAmount, 4) : "-";
+  const formattedFeeAmount =
+    conversion !== null ? formatDisplayNumber(conversion.feeAmount, 4) : "0";
 
   const handleSaveHistory = () => {
-    if (convertedValue === null || Number.isNaN(numericAmount)) return;
-    const expression = `${formatDisplayNumber(numericAmount, 4)} ${fromCurrency} → ${toCurrency}`;
-    const resultLabel = `${formattedConverted} ${toCurrency}`;
+    if (!conversion || Number.isNaN(numericAmount)) return;
+    const feeSuffix = hasFee ? ` (+${conversion.feePercent}%)` : "";
+    const expression = `${formatDisplayNumber(numericAmount, 4)} ${fromCurrency} → ${toCurrency}${feeSuffix}`;
+    const resultLabel = `${formattedTotal} ${toCurrency}`;
     onSaveConversionToHistory({
       expression,
       result: resultLabel,
-      rawResult: plainConverted,
+      rawResult: plainTotal,
     });
   };
 
   const handleSendToNote = () => {
-    if (convertedValue === null || Number.isNaN(numericAmount)) return;
+    if (!conversion || Number.isNaN(numericAmount)) return;
+    const basePart = `${formatDisplayNumber(numericAmount, 4)} ${fromCurrency} = ${formattedTotal} ${toCurrency}`;
+    if (hasFee) {
+      onInsertConversionToNote(
+        `${basePart} (เรตกลาง ${formattedBase} + ค่าธรรมเนียม ${conversion.feePercent}% = ${formattedFeeAmount} ${toCurrency})`,
+      );
+      return;
+    }
     const rateNote =
-      unitRateForward !== null
-        ? ` (เรต 1 ${fromCurrency} = ${formatDisplayNumber(unitRateForward, 4)} ${toCurrency})`
+      conversion.baseUnitRate !== null
+        ? ` (เรต 1 ${fromCurrency} = ${formatDisplayNumber(conversion.baseUnitRate, 4)} ${toCurrency})`
         : "";
-    onInsertConversionToNote(
-      `${formatDisplayNumber(numericAmount, 4)} ${fromCurrency} = ${formattedConverted} ${toCurrency}${rateNote}`,
-    );
+    onInsertConversionToNote(`${basePart}${rateNote}`);
   };
 
   const handleCopyResult = async (mode, text) => {
@@ -207,26 +275,42 @@ export default function CurrencyPanel({
     copyTimerRef.current = setTimeout(() => setCopiedMode(null), 1600);
   };
 
-  const renderCurrencyOptions = () => (
-    <>
-      <optgroup label="สกุลเงินยอดนิยม">
-        {popularList.map((item) => (
-          <option key={item.code} value={item.code}>
-            {item.flag} {item.code} — {item.thName}
-          </option>
-        ))}
-      </optgroup>
-      {otherList.length > 0 && (
-        <optgroup label="สกุลเงินอื่นๆ ทั่วโลก">
-          {otherList.map((item) => (
+  const renderCurrencyOptions = () => {
+    const nonPinnedPopular = popularList.filter((item) => !pinnedSet.has(item.code));
+    const nonPinnedOthers = otherList.filter((item) => !pinnedSet.has(item.code));
+
+    return (
+      <>
+        {pinnedList.length > 0 && (
+          <optgroup label="★ ปักหมุดไว้">
+            {pinnedList.map((item) => (
+              <option key={`pin-${item.code}`} value={item.code}>
+                ★ {item.flag} {item.code} — {item.thName}
+              </option>
+            ))}
+          </optgroup>
+        )}
+        <optgroup label="สกุลเงินยอดนิยม">
+          {nonPinnedPopular.map((item) => (
             <option key={item.code} value={item.code}>
               {item.flag} {item.code} — {item.thName}
             </option>
           ))}
         </optgroup>
-      )}
-    </>
-  );
+        {nonPinnedOthers.length > 0 && (
+          <optgroup label="สกุลเงินอื่นๆ ทั่วโลก">
+            {nonPinnedOthers.map((item) => (
+              <option key={item.code} value={item.code}>
+                {item.flag} {item.code} — {item.thName}
+              </option>
+            ))}
+          </optgroup>
+        )}
+      </>
+    );
+  };
+
+  const activePinnedCount = pinnedList.filter((item) => item.code !== watchlistBase).length;
 
   return (
     <div className="currency-panel">
@@ -310,6 +394,42 @@ export default function CurrencyPanel({
           </div>
         </div>
 
+        {/* Simulated Fee / FX Spread (+%) */}
+        <div className="fee-simulator-box">
+          <div className="field-label-row">
+            <label htmlFor="currency-fee-input" className="field-label">
+              จำลองค่าธรรมเนียม / ส่วนต่างเรต (+%)
+            </label>
+            <div className="fee-input-wrap">
+              <input
+                id="currency-fee-input"
+                type="number"
+                min="0"
+                max="100"
+                step="0.1"
+                inputMode="decimal"
+                className="text-input fee-number-input"
+                value={feePercent}
+                onChange={handleFeeInputChange}
+                aria-label="เปอร์เซ็นต์ค่าธรรมเนียม"
+              />
+              <span className="fee-suffix">%</span>
+            </div>
+          </div>
+          <div className="preset-row">
+            {FEE_PRESETS.map((preset) => (
+              <button
+                key={preset}
+                type="button"
+                className={`preset-pill ${Number(feePercent) === Number(preset) ? "is-active" : ""}`}
+                onClick={() => onFeePercentChange(preset)}
+              >
+                {preset === "0" ? "ไม่บวก (0%)" : `+${preset}%`}
+              </button>
+            ))}
+          </div>
+        </div>
+
         <div className="conversion-result-card" aria-live="polite">
           {ratesState.loading && !rates ? (
             <div className="rate-loading-text">กำลังโหลดอัตราแลกเปลี่ยนรายวัน...</div>
@@ -322,22 +442,51 @@ export default function CurrencyPanel({
             </div>
           ) : (
             <>
-              <div className="conversion-equation">
-                {Number.isNaN(numericAmount) ? "0" : formatDisplayNumber(numericAmount, 4)}{" "}
-                {fromMeta.flag} {fromCurrency} =
+              <div className="conversion-equation-row">
+                <div className="conversion-equation">
+                  {Number.isNaN(numericAmount) ? "0" : formatDisplayNumber(numericAmount, 4)}{" "}
+                  {fromMeta.flag} {fromCurrency} =
+                </div>
+                {hasFee && (
+                  <span className="fee-applied-badge">รวม +{conversion.feePercent}%</span>
+                )}
               </div>
               <div className="conversion-main-value">
-                {formattedConverted} <span className="currency-code-badge">{toCurrency}</span>
+                {formattedTotal} <span className="currency-code-badge">{toCurrency}</span>
               </div>
-              {unitRateForward !== null && unitRateReverse !== null && (
+
+              {hasFee && (
+                <div className="fee-breakdown-line">
+                  เรตกลาง {formattedBase} {toCurrency} + ค่าธรรมเนียม ({conversion.feePercent}%){" "}
+                  {formattedFeeAmount} {toCurrency}
+                </div>
+              )}
+
+              {conversion?.baseUnitRate !== null && unitRateReverse !== null && (
                 <div className="unit-rates-meta">
-                  <span>
-                    1 {fromCurrency} = {formatDisplayNumber(unitRateForward, 4)} {toCurrency}
-                  </span>
-                  <span>•</span>
-                  <span>
-                    1 {toCurrency} = {formatDisplayNumber(unitRateReverse, 4)} {fromCurrency}
-                  </span>
+                  {hasFee ? (
+                    <>
+                      <span>
+                        เรตรวมค่าธรรมเนียม: 1 {fromCurrency} ={" "}
+                        {formatDisplayNumber(conversion.effectiveUnitRate, 4)} {toCurrency}
+                      </span>
+                      <span>•</span>
+                      <span>
+                        เรตกลาง: {formatDisplayNumber(conversion.baseUnitRate, 4)} {toCurrency}
+                      </span>
+                    </>
+                  ) : (
+                    <>
+                      <span>
+                        1 {fromCurrency} = {formatDisplayNumber(conversion.baseUnitRate, 4)}{" "}
+                        {toCurrency}
+                      </span>
+                      <span>•</span>
+                      <span>
+                        1 {toCurrency} = {formatDisplayNumber(unitRateReverse, 4)} {fromCurrency}
+                      </span>
+                    </>
+                  )}
                 </div>
               )}
 
@@ -346,7 +495,7 @@ export default function CurrencyPanel({
                   type="button"
                   className="chip-btn chip-btn-accent"
                   onClick={handleSaveHistory}
-                  disabled={convertedValue === null}
+                  disabled={!conversion}
                 >
                   + บันทึกลงประวัติ
                 </button>
@@ -354,26 +503,26 @@ export default function CurrencyPanel({
                   type="button"
                   className="chip-btn"
                   onClick={handleSendToNote}
-                  disabled={convertedValue === null}
+                  disabled={!conversion}
                 >
                   + ส่งเข้าโน้ต
                 </button>
-                {convertedValue !== null && (
+                {conversion && (
                   <>
                     <button
                       type="button"
                       className="chip-btn"
-                      onClick={() => handleCopyResult("comma", formattedConverted)}
+                      onClick={() => handleCopyResult("comma", formattedTotal)}
                     >
-                      {copiedMode === "comma" ? "คัดลอกแล้ว ✓" : `คัดลอก ${formattedConverted}`}
+                      {copiedMode === "comma" ? "คัดลอกแล้ว ✓" : `คัดลอก ${formattedTotal}`}
                     </button>
-                    {formattedConverted !== plainConverted && (
+                    {formattedTotal !== plainTotal && (
                       <button
                         type="button"
                         className="chip-btn"
-                        onClick={() => handleCopyResult("plain", plainConverted)}
+                        onClick={() => handleCopyResult("plain", plainTotal)}
                       >
-                        {copiedMode === "plain" ? "คัดลอกแล้ว ✓" : `คัดลอก ${plainConverted}`}
+                        {copiedMode === "plain" ? "คัดลอกแล้ว ✓" : `คัดลอก ${plainTotal}`}
                       </button>
                     )}
                   </>
@@ -389,7 +538,7 @@ export default function CurrencyPanel({
         <div className="watchlist-header">
           <div>
             <h3 className="subpanel-title">เรตเงินแต่ละประเทศวันนี้</h3>
-            <p className="subpanel-subtitle">คลิกที่ประเทศเพื่อเลือกคำนวณทันที</p>
+            <p className="subpanel-subtitle">กด ★ ปักหมุดให้อยู่บนสุด • คลิกแถวเพื่อแปลงทันที</p>
           </div>
           <select
             aria-label="สกุลเงินหลักของตาราง"
@@ -415,6 +564,14 @@ export default function CurrencyPanel({
           />
           <button
             type="button"
+            className={`chip-btn ${pinnedOnly ? "chip-btn-accent" : ""}`}
+            onClick={() => setPinnedOnly((prev) => !prev)}
+            title="กรองดูเฉพาะสกุลเงินที่ปักหมุดไว้"
+          >
+            ★ ({activePinnedCount})
+          </button>
+          <button
+            type="button"
             className="chip-btn"
             onClick={() =>
               setWatchlistDirection((prev) => (prev === "toBase" ? "fromBase" : "toBase"))
@@ -431,7 +588,9 @@ export default function CurrencyPanel({
           {!rates ? (
             <div className="empty-state-small">ยังไม่มีข้อมูลอัตราแลกเปลี่ยน</div>
           ) : filteredWatchlist.length === 0 ? (
-            <div className="empty-state-small">ไม่พบสกุลเงินที่ค้นหา</div>
+            <div className="empty-state-small">
+              {pinnedOnly ? "ยังไม่ได้ปักหมุดสกุลเงินไว้ กด ★ เพื่อปักหมุด" : "ไม่พบสกุลเงินที่ค้นหา"}
+            </div>
           ) : (
             filteredWatchlist.slice(0, 40).map((item) => {
               const rateValue =
@@ -439,43 +598,60 @@ export default function CurrencyPanel({
                   ? getUnitRate(item.code, watchlistBase, rates)
                   : getUnitRate(watchlistBase, item.code, rates);
               const isSelected = item.code === fromCurrency || item.code === toCurrency;
+              const isPinned = pinnedSet.has(item.code);
 
               return (
-                <button
+                <div
                   key={item.code}
-                  type="button"
                   role="listitem"
-                  className={`watchlist-row ${isSelected ? "is-highlighted" : ""}`}
-                  onClick={() => {
-                    if (watchlistDirection === "toBase") {
-                      onFromChange(item.code);
-                      onToChange(watchlistBase);
-                    } else {
-                      onFromChange(watchlistBase);
-                      onToChange(item.code);
-                    }
-                  }}
+                  className={`watchlist-row watchlist-row-pin ${
+                    isSelected ? "is-highlighted" : ""
+                  }`}
                 >
-                  <div className="watchlist-country">
-                    <span className="flag-emoji" aria-hidden="true">
-                      {item.flag}
-                    </span>
-                    <div className="watchlist-names">
-                      <span className="currency-code">{item.code}</span>
-                      <span className="currency-name">{item.thName}</span>
+                  <button
+                    type="button"
+                    className={`pin-btn ${isPinned ? "is-pinned" : ""}`}
+                    onClick={() => onTogglePinCurrency(item.code)}
+                    aria-label={isPinned ? `เลิกปักหมุด ${item.code}` : `ปักหมุด ${item.code}`}
+                    title={isPinned ? "เลิกปักหมุด" : "ปักหมุดไว้บนสุด"}
+                  >
+                    {isPinned ? "★" : "☆"}
+                  </button>
+
+                  <button
+                    type="button"
+                    className="watchlist-select-btn"
+                    onClick={() => {
+                      if (watchlistDirection === "toBase") {
+                        onFromChange(item.code);
+                        onToChange(watchlistBase);
+                      } else {
+                        onFromChange(watchlistBase);
+                        onToChange(item.code);
+                      }
+                    }}
+                  >
+                    <div className="watchlist-country">
+                      <span className="flag-emoji" aria-hidden="true">
+                        {item.flag}
+                      </span>
+                      <div className="watchlist-names">
+                        <span className="currency-code">{item.code}</span>
+                        <span className="currency-name">{item.thName}</span>
+                      </div>
                     </div>
-                  </div>
-                  <div className="watchlist-rate">
-                    <span className="rate-number">
-                      {rateValue !== null ? formatDisplayNumber(rateValue, 4) : "-"}
-                    </span>
-                    <span className="rate-pair-caption">
-                      {watchlistDirection === "toBase"
-                        ? `1 ${item.code} = ${watchlistBase}`
-                        : `1 ${watchlistBase} = ${item.code}`}
-                    </span>
-                  </div>
-                </button>
+                    <div className="watchlist-rate">
+                      <span className="rate-number">
+                        {rateValue !== null ? formatDisplayNumber(rateValue, 4) : "-"}
+                      </span>
+                      <span className="rate-pair-caption">
+                        {watchlistDirection === "toBase"
+                          ? `1 ${item.code} = ${watchlistBase}`
+                          : `1 ${watchlistBase} = ${item.code}`}
+                      </span>
+                    </div>
+                  </button>
+                </div>
               );
             })
           )}

@@ -222,3 +222,66 @@ export function convertCurrencyAmount(amount, fromCode, toCode, rates) {
 export function getUnitRate(fromCode, toCode, rates) {
   return convertCurrencyAmount(1, fromCode, toCode, rates);
 }
+
+/**
+ * Calculate currency conversion together with an optional simulated fee / spread (%).
+ * Fee is clamped to [0, 100] and applied as total = base * (1 + feePercent / 100).
+ */
+export function calculateConversionWithFee({
+  amount,
+  fromCode,
+  toCode,
+  rates,
+  feePercent = 0,
+}) {
+  const baseAmount = convertCurrencyAmount(amount, fromCode, toCode, rates);
+  if (baseAmount === null) return null;
+
+  const parsedFee = Number(feePercent);
+  const safeFee = Number.isFinite(parsedFee)
+    ? Math.max(0, Math.min(100, parsedFee))
+    : 0;
+  const multiplier = 1 + safeFee / 100;
+
+  const feeAmount = baseAmount * (safeFee / 100);
+  const totalAmount = baseAmount * multiplier;
+  const baseUnitRate = getUnitRate(fromCode, toCode, rates);
+  const effectiveUnitRate = baseUnitRate !== null ? baseUnitRate * multiplier : null;
+
+  return {
+    baseAmount,
+    feePercent: safeFee,
+    feeAmount,
+    totalAmount,
+    baseUnitRate,
+    effectiveUnitRate,
+  };
+}
+
+/**
+ * Place pinned currencies first (in their pinned order), followed by remaining items.
+ */
+export function sortCurrenciesWithPins(items, pinnedCodes = []) {
+  if (!Array.isArray(items) || items.length === 0) return [];
+  const pinOrder = new Map();
+  (pinnedCodes || []).forEach((code, idx) => {
+    const upper = String(code || "").toUpperCase();
+    if (upper && !pinOrder.has(upper)) {
+      pinOrder.set(upper, idx);
+    }
+  });
+
+  if (pinOrder.size === 0) return items;
+
+  const pinned = [];
+  const rest = [];
+  for (const item of items) {
+    if (pinOrder.has(item.code)) {
+      pinned.push(item);
+    } else {
+      rest.push(item);
+    }
+  }
+  pinned.sort((a, b) => pinOrder.get(a.code) - pinOrder.get(b.code));
+  return [...pinned, ...rest];
+}
