@@ -12,9 +12,14 @@ export default function CalculatorPanel({
   result,
   isEvaluated,
   isActive,
+  memoryValue = 0,
+  lastAnswer = "",
   onInput,
   onPasteDigits,
   onPercentage,
+  onMemoryAction,
+  onRecallAns,
+  onVatAction,
   onClear,
   onDelete,
   onEqual,
@@ -147,9 +152,25 @@ export default function CalculatorPanel({
     copyTimerRef.current = setTimeout(() => setCopiedMode(null), 1600);
   };
 
+  const hasMemory = memoryValue !== 0;
+
   return (
     <div ref={scopeRef} className="calc-keypad-scope">
       <div className="screen" aria-live="polite">
+        <div className="screen-status-row">
+          {hasMemory ? (
+            <span className="memory-indicator">
+              M = {formatDisplayNumber(memoryValue, 8)}
+            </span>
+          ) : (
+            <span />
+          )}
+          {lastAnswer && (
+            <span className="ans-indicator">
+              Ans = {formatDisplayNumber(lastAnswer, 8)}
+            </span>
+          )}
+        </div>
         <div className="expression-text">{formattedExpression || "0"}</div>
         <div
           className={`result-text ${result === "Error" ? "is-error" : ""} ${
@@ -202,6 +223,69 @@ export default function CalculatorPanel({
           )}
         </div>
       )}
+
+      {/* Memory, Ans & Retail VAT quick bar */}
+      <div className="memory-vat-bar" role="group" aria-label="หน่วยความจำและ VAT 7%">
+        <button
+          type="button"
+          className="mini-func-btn"
+          onClick={() => onMemoryAction("MC")}
+          disabled={!hasMemory}
+          title="ล้างค่าในหน่วยความจำ"
+        >
+          MC
+        </button>
+        <button
+          type="button"
+          className="mini-func-btn"
+          onClick={() => onMemoryAction("MR")}
+          disabled={!hasMemory}
+          title={hasMemory ? `ดึงค่า M (${formatDisplayNumber(memoryValue, 8)})` : "ยังไม่มีค่าใน M"}
+        >
+          MR
+        </button>
+        <button
+          type="button"
+          className="mini-func-btn"
+          onClick={() => onMemoryAction("M+")}
+          title="บวกค่าปัจจุบันเข้าหน่วยความจำ"
+        >
+          M+
+        </button>
+        <button
+          type="button"
+          className="mini-func-btn"
+          onClick={() => onMemoryAction("M-")}
+          title="ลบค่าปัจจุบันออกจากหน่วยความจำ"
+        >
+          M-
+        </button>
+        <button
+          type="button"
+          className="mini-func-btn mini-func-accent"
+          onClick={onRecallAns}
+          disabled={!lastAnswer}
+          title={lastAnswer ? `ดึงผลลัพธ์ล่าสุด (${formatDisplayNumber(lastAnswer, 8)})` : "ยังไม่มีผลลัพธ์ล่าสุด"}
+        >
+          Ans
+        </button>
+        <button
+          type="button"
+          className="mini-func-btn mini-func-vat"
+          onClick={() => onVatAction("add")}
+          title="บวก VAT 7% (× 1.07)"
+        >
+          +VAT 7%
+        </button>
+        <button
+          type="button"
+          className="mini-func-btn mini-func-vat"
+          onClick={() => onVatAction("remove")}
+          title="ถอด VAT 7% จากราคารวม (÷ 1.07)"
+        >
+          ถอด VAT
+        </button>
+      </div>
 
       <div className="grid">
         <button type="button" className="btn btn-action" onClick={onClear}>

@@ -1,0 +1,19 @@
+{
+  "name": "Web Calculator — คำนวณ • อัตราแลกเปลี่ยน • จดโน้ต",
+  "short_name": "Web Calc",
+  "description": "เครื่องคิดเลขพื้นฐาน ขั้นสูง (ยกกำลัง/หน่วย SI) อัตราแลกเปลี่ยนรายวัน พร้อมประวัติและหน้าต่างจดโน้ต",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#0f172a",
+  "theme_color": "#0f172a",
+  "lang": "th",
+  "icons": [
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

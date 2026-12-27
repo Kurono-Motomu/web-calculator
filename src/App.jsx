@@ -6,6 +6,7 @@ import CurrencyPanel from "./components/CurrencyPanel";
 import HistoryPanel from "./components/HistoryPanel";
 import NotesPanel from "./components/NotesPanel";
 import {
+  applySmartPercentage,
   evaluateExpression,
   formatDisplayNumber,
   formatExpressionDisplay,
@@ -30,13 +31,17 @@ import {
   loadCurrencyPrefs,
   loadHistory,
   loadLastSavedHash,
+  loadMemoryValue,
   loadNotesState,
+  loadThemePreference,
   parseImportedWorkspace,
   pushNoteUndoSnapshot,
   saveCurrencyPrefs,
   saveHistory,
   saveLastSavedHash,
+  saveMemoryValue,
   saveNotesState,
+  saveThemePreference,
   supportsFileSystemAccess,
 } from "./utils/storageAndFiles";
 
@@ -47,12 +52,15 @@ export default function App() {
   // Left panel mode & mobile tab
   const [calcMode, setCalcMode] = useState("basic"); // "basic" | "advance" | "currency"
   const [mobileTab, setMobileTab] = useState("calc"); // "calc" | "history" | "notes"
+  const [theme, setTheme] = useState(() => loadThemePreference());
 
   // Basic & Advance calculator state
   const [expression, setExpression] = useState("");
   const [result, setResult] = useState("");
   const [isEvaluated, setIsEvaluated] = useState(false);
   const [angleMode, setAngleMode] = useState("DEG"); // "DEG" | "RAD"
+  const [memoryValue, setMemoryValue] = useState(() => loadMemoryValue());
+  const [lastAnswer, setLastAnswer] = useState("");
 
   // Currency converter state
   const initialPrefs = useRef(loadCurrencyPrefs());
@@ -148,6 +156,20 @@ export default function App() {
       feePercent,
     });
   }, [feePercent, fromCurrency, pinnedCurrencies, toCurrency, watchlistBase]);
+
+  useEffect(() => {
+    saveMemoryValue(memoryValue);
+  }, [memoryValue]);
+
+  useEffect(() => {
+    saveThemePreference(theme);
+    document.documentElement.setAttribute("data-theme", theme);
+    document.body.style.backgroundColor = theme === "light" ? "#f1f5f9" : "#0f172a";
+    const metaTheme = document.querySelector('meta[name="theme-color"]');
+    if (metaTheme) {
+      metaTheme.setAttribute("content", theme === "light" ? "#f1f5f9" : "#0f172a");
+    }
+  }, [theme]);
 
   // Warn before closing tab if user made changes in this session not yet exported to .json
   useEffect(() => {
@@ -419,17 +441,112 @@ export default function App() {
       return;
     }
 
-    setExpression((prev) => {
-      if (!prev) return prev;
-      const parts = prev.split(/([+\-×÷])/);
-      const lastNumber = parts[parts.length - 1];
-      if (!lastNumber || Number.isNaN(Number(lastNumber))) return prev;
-      const percentValue = Number(lastNumber) / 100;
-      if (!Number.isFinite(percentValue)) return prev;
-      parts[parts.length - 1] = String(Number(percentValue.toPrecision(12)));
-      return parts.join("");
-    });
-  }, [isEvaluated, result]);
+    setExpression((prev) => applySmartPercentage(prev, { angleMode }));
+  }, [angleMode, isEvaluated, result]);
+
+  const getActiveNumericValue = useCallback(() => {
+    if (isEvaluated && result && result !== "Error") {
+      const n = Number(result);
+      return Number.isFinite(n) ? n : null;
+    }
+    if (!expression) return null;
+    const evalStr = evaluateExpression(expression, { angleMode });
+    if (!evalStr || evalStr === "Error") return null;
+    const n = Number(evalStr);
+    return Number.isFinite(n) ? n : null;
+  }, [angleMode, expression, isEvaluated, result]);
+
+  const handleInsertStoredValue = useCallback(
+    (numValue) => {
+      if (numValue === "" || numValue === null || numValue === undefined) return;
+      const strVal = String(numValue);
+      if (isEvaluated) {
+        setExpression(strVal);
+        setResult("");
+        setIsEvaluated(false);
+        return;
+      }
+      setExpression((prev) => {
+        if (!prev) return strVal;
+        const lastChar = prev.slice(-1);
+        if (isOperator(lastChar) || lastChar === "(") {
+          if (strVal.startsWith("-") && lastChar === "-") {
+            return `${prev.slice(0, -1)}+${strVal.slice(1)}`;
+          }
+          if (strVal.startsWith("-") && lastChar === "+") {
+            return `${prev.slice(0, -1)}${strVal}`;
+          }
+          return `${prev}${strVal}`;
+        }
+        return `${prev}×${strVal}`;
+      });
+    },
+    [isEvaluated],
+  );
+
+  const handleMemoryAction = useCallback(
+    (action) => {
+      if (action === "MC") {
+        setMemoryValue(0);
+        showToast("ล้างค่าในหน่วยความจำ (M) แล้ว");
+        return;
+      }
+      if (action === "MR") {
+        handleInsertStoredValue(String(memoryValue));
+        return;
+      }
+      const currentVal = getActiveNumericValue();
+      if (currentVal === null) {
+        showToast("ยังไม่มีตัวเลขที่พร้อมบันทึกลงหน่วยความจำ", "error");
+        return;
+      }
+      if (action === "M+") {
+        setMemoryValue((prev) => {
+          const next = Number((prev + currentVal).toPrecision(12));
+          showToast(`M+ แล้ว (M = ${formatDisplayNumber(next, 10)})`, "success");
+          return next;
+        });
+      } else if (action === "M-") {
+        setMemoryValue((prev) => {
+          const next = Number((prev - currentVal).toPrecision(12));
+          showToast(`M- แล้ว (M = ${formatDisplayNumber(next, 10)})`, "success");
+          return next;
+        });
+      }
+    },
+    [getActiveNumericValue, handleInsertStoredValue, memoryValue, showToast],
+  );
+
+  const handleVatAction = useCallback(
+    (mode) => {
+      const currentVal = getActiveNumericValue();
+      if (currentVal === null) {
+        showToast("กรุณากรอกตัวเลขก่อนคำนวณ VAT 7%", "error");
+        return;
+      }
+      const baseStr = String(currentVal);
+      const vatExpr = mode === "add" ? `${baseStr}×1.07` : `${baseStr}÷1.07`;
+      const vatRes = evaluateExpression(vatExpr, { angleMode });
+      if (!vatRes || vatRes === "Error") return;
+
+      setExpression(vatExpr);
+      setResult(vatRes);
+      setIsEvaluated(true);
+      setLastAnswer(vatRes);
+
+      const newEntry = {
+        id: createId("hist"),
+        kind: calcMode === "advance" ? "advance" : "basic",
+        expression: vatExpr,
+        result: formatDisplayNumber(vatRes, 10),
+        rawResult: vatRes,
+        note: mode === "add" ? "บวก VAT 7%" : "ถอด VAT 7%",
+        timestamp: new Date().toISOString(),
+      };
+      setHistory((prev) => [newEntry, ...prev]);
+    },
+    [angleMode, calcMode, getActiveNumericValue, showToast],
+  );
 
   const handleClear = useCallback(() => {
     setExpression("");
@@ -459,6 +576,7 @@ export default function App() {
     setIsEvaluated(true);
 
     if (res && res !== "Error") {
+      setLastAnswer(res);
       const nextKind = calcMode === "advance" ? "advance" : "basic";
       setHistory((prev) => {
         const top = prev[0];
@@ -1007,6 +1125,15 @@ export default function App() {
           >
             ส่งออก (.csv)
           </button>
+          <button
+            type="button"
+            className="toolbar-btn"
+            onClick={() => setTheme((prev) => (prev === "dark" ? "light" : "dark"))}
+            title="สลับธีมสว่าง / ธีมมืด"
+            aria-label="สลับธีมสว่างหรือมืด"
+          >
+            {theme === "dark" ? "☀️ สว่าง" : "🌙 มืด"}
+          </button>
         </div>
       </header>
 
@@ -1135,9 +1262,14 @@ export default function App() {
               result={result}
               isEvaluated={isEvaluated}
               isActive={calcMode === "basic"}
+              memoryValue={memoryValue}
+              lastAnswer={lastAnswer}
               onInput={handleInput}
               onPasteDigits={handlePasteDigits}
               onPercentage={handlePercentage}
+              onMemoryAction={handleMemoryAction}
+              onRecallAns={() => handleInsertStoredValue(lastAnswer)}
+              onVatAction={handleVatAction}
               onClear={handleClear}
               onDelete={handleDelete}
               onEqual={handleEqual}
@@ -1158,11 +1290,15 @@ export default function App() {
               isEvaluated={isEvaluated}
               angleMode={angleMode}
               isActive={calcMode === "advance"}
+              memoryValue={memoryValue}
+              lastAnswer={lastAnswer}
               onToggleAngleMode={() =>
                 setAngleMode((prev) => (prev === "DEG" ? "RAD" : "DEG"))
               }
               onInput={handleInput}
               onScientificToken={handleScientificToken}
+              onMemoryAction={handleMemoryAction}
+              onRecallAns={() => handleInsertStoredValue(lastAnswer)}
               onPasteDigits={handlePasteDigits}
               onClear={handleClear}
               onDelete={handleDelete}
@@ -1205,7 +1341,23 @@ export default function App() {
             onDeleteItem={handleDeleteHistoryItem}
             onClearAll={handleClearAllHistory}
             onUseResult={handleUseHistoryResult}
+            onUseSumValue={(sumPlain) => {
+              setExpression(String(sumPlain));
+              setResult("");
+              setIsEvaluated(false);
+              setCalcMode("basic");
+              setMobileTab("calc");
+              showToast("นำยอดรวมกลับไปคำนวณต่อแล้ว");
+            }}
             onSendToNote={handleSendHistoryItemToNote}
+            onSendSumToNote={(summary) => {
+              const breakdown = summary.items
+                .map((item) => item.result)
+                .join(" + ");
+              handleInsertTextToNote(
+                `รวมยอด (${summary.count} รายการ): ${breakdown} = ${summary.formattedTotal}`,
+              );
+            }}
           />
         </div>
 

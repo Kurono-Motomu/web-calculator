@@ -1288,6 +1288,337 @@ textarea {
   color: #64748b;
 }
 
+/* Step 5: Memory, Ans & VAT controls */
+.screen-status-row {
+  width: 100%;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 4px;
+  min-height: 16px;
+}
+
+.memory-indicator,
+.ans-indicator {
+  font-size: 11px;
+  font-weight: 600;
+  padding: 1px 7px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+
+.memory-indicator {
+  color: #fcd34d;
+  background-color: rgba(245, 158, 11, 0.14);
+}
+
+.ans-indicator {
+  color: #7dd3fc;
+  background-color: rgba(56, 189, 248, 0.12);
+}
+
+.memory-vat-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.mini-func-btn {
+  flex: 1 1 auto;
+  min-width: 40px;
+  background-color: #273449;
+  color: #cbd5e1;
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  border-radius: 8px;
+  padding: 6px 7px;
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: filter 0.12s ease, transform 0.1s ease;
+}
+
+.mini-func-btn:hover:not(:disabled) {
+  filter: brightness(1.15);
+}
+
+.mini-func-btn:active:not(:disabled) {
+  transform: scale(0.96);
+}
+
+.mini-func-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.mini-func-accent {
+  background-color: rgba(14, 165, 233, 0.18);
+  color: #7dd3fc;
+  border-color: rgba(56, 189, 248, 0.3);
+}
+
+.mini-func-vat {
+  background-color: rgba(16, 185, 129, 0.16);
+  color: #6ee7b7;
+  border-color: rgba(52, 211, 153, 0.28);
+}
+
+/* Step 6: History multi-select SUM & Notes Quick Sum */
+.history-item.is-selected {
+  border-color: rgba(56, 189, 248, 0.55);
+  background-color: rgba(14, 165, 233, 0.08);
+}
+
+.history-item-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.history-checkbox {
+  width: 15px;
+  height: 15px;
+  accent-color: #0ea5e9;
+  cursor: pointer;
+}
+
+.history-sum-bar,
+.note-sum-bar {
+  background-color: rgba(14, 165, 233, 0.14);
+  border: 1px solid rgba(56, 189, 248, 0.35);
+  border-radius: 12px;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.history-sum-top,
+.note-sum-info {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  color: #e2e8f0;
+}
+
+.history-sum-label {
+  font-size: 12px;
+  color: #7dd3fc;
+  font-weight: 600;
+}
+
+.history-sum-value {
+  font-size: 16px;
+  color: #f8fafc;
+}
+
+.history-sum-actions,
+.note-sum-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+/* Step 9: Light Theme Overrides */
+[data-theme="light"] {
+  color-scheme: light;
+}
+
+[data-theme="light"] body {
+  background-color: #f1f5f9;
+  color: #0f172a;
+}
+
+[data-theme="light"] .top-bar,
+[data-theme="light"] .panel-card,
+[data-theme="light"] .mobile-tabs {
+  background-color: #ffffff;
+  border-color: rgba(15, 23, 42, 0.1);
+  box-shadow: 0 12px 28px -16px rgba(15, 23, 42, 0.16);
+}
+
+[data-theme="light"] .app-title,
+[data-theme="light"] .panel-title,
+[data-theme="light"] .subpanel-title,
+[data-theme="light"] .result-text,
+[data-theme="light"] .conversion-main-value,
+[data-theme="light"] .history-res,
+[data-theme="light"] .currency-code,
+[data-theme="light"] .history-sum-value {
+  color: #0f172a;
+}
+
+[data-theme="light"] .brand-subtitle,
+[data-theme="light"] .panel-subtitle,
+[data-theme="light"] .expression-text,
+[data-theme="light"] .conversion-equation,
+[data-theme="light"] .history-expr,
+[data-theme="light"] .field-label,
+[data-theme="light"] .currency-name,
+[data-theme="light"] .api-timestamps,
+[data-theme="light"] .attribution-line,
+[data-theme="light"] .unit-rates-meta {
+  color: #475569;
+}
+
+[data-theme="light"] .screen,
+[data-theme="light"] .mode-switcher,
+[data-theme="light"] .conversion-result-card,
+[data-theme="light"] .watchlist-box,
+[data-theme="light"] .history-item,
+[data-theme="light"] .text-input,
+[data-theme="light"] .select-input,
+[data-theme="light"] .note-textarea,
+[data-theme="light"] .filter-pill,
+[data-theme="light"] .note-tab,
+[data-theme="light"] .preset-pill,
+[data-theme="light"] .fee-simulator-box,
+[data-theme="light"] .api-compliance-footer {
+  background-color: #f8fafc;
+  border-color: rgba(15, 23, 42, 0.12);
+  color: #0f172a;
+}
+
+[data-theme="light"] .watchlist-row,
+[data-theme="light"] .history-note-input,
+[data-theme="light"] .copy-variant-btn {
+  background-color: #ffffff;
+  border-color: rgba(15, 23, 42, 0.12);
+  color: #0f172a;
+}
+
+[data-theme="light"] .btn,
+[data-theme="light"] .btn-sci,
+[data-theme="light"] .mini-func-btn,
+[data-theme="light"] .toolbar-btn,
+[data-theme="light"] .chip-btn,
+[data-theme="light"] .swap-btn {
+  background-color: #e2e8f0;
+  color: #0f172a;
+  border-color: rgba(15, 23, 42, 0.1);
+}
+
+[data-theme="light"] .btn-action {
+  background-color: #cbd5e1;
+}
+
+[data-theme="light"] .btn-operator,
+[data-theme="light"] .btn-equal,
+[data-theme="light"] .toolbar-btn-primary,
+[data-theme="light"] .mode-btn.is-active,
+[data-theme="light"] .mobile-tab-btn.is-active {
+  background-color: #0284c7;
+  color: #ffffff;
+}
+
+[data-theme="light"] .btn-sci-accent {
+  background-color: rgba(147, 51, 234, 0.12);
+  color: #6b21a8;
+  border-color: rgba(147, 51, 234, 0.25);
+}
+
+[data-theme="light"] .chip-btn-accent,
+[data-theme="light"] .mini-func-accent,
+[data-theme="light"] .filter-pill.is-active,
+[data-theme="light"] .note-tab.is-active,
+[data-theme="light"] .preset-pill.is-active {
+  background-color: rgba(2, 132, 199, 0.14);
+  color: #0369a1;
+  border-color: rgba(2, 132, 199, 0.35);
+}
+
+[data-theme="light"] .mini-func-vat {
+  background-color: rgba(5, 150, 105, 0.14);
+  color: #047857;
+  border-color: rgba(5, 150, 105, 0.3);
+}
+
+[data-theme="light"] .chip-btn-danger-subtle {
+  background-color: rgba(220, 38, 38, 0.1);
+  color: #b91c1c;
+  border-color: rgba(220, 38, 38, 0.22);
+}
+
+[data-theme="light"] .kind-badge,
+[data-theme="light"] .copy-variant-label,
+[data-theme="light"] .ans-indicator,
+[data-theme="light"] .badge {
+  color: #0369a1;
+  background-color: rgba(2, 132, 199, 0.12);
+}
+
+[data-theme="light"] .kind-badge.is-currency {
+  color: #047857;
+  background-color: rgba(16, 185, 129, 0.15);
+}
+
+[data-theme="light"] .kind-badge.is-advance,
+[data-theme="light"] .angle-badge-btn {
+  color: #6b21a8;
+  background-color: rgba(147, 51, 234, 0.12);
+}
+
+[data-theme="light"] .kind-badge.is-unit,
+[data-theme="light"] .si-power-badge,
+[data-theme="light"] .memory-indicator,
+[data-theme="light"] .fee-applied-badge,
+[data-theme="light"] .save-status-pill.is-unsaved {
+  color: #b45309;
+  background-color: rgba(245, 158, 11, 0.16);
+}
+
+[data-theme="light"] .save-status-pill.is-saved {
+  color: #047857;
+  background-color: rgba(16, 185, 129, 0.16);
+}
+
+[data-theme="light"] .fee-breakdown-line,
+[data-theme="light"] .si-hint-highlight {
+  color: #b45309;
+}
+
+[data-theme="light"] .rate-number,
+[data-theme="light"] .currency-code-badge,
+[data-theme="light"] .text-link-btn,
+[data-theme="light"] .attribution-line a,
+[data-theme="light"] .history-sum-label {
+  color: #0284c7;
+}
+
+[data-theme="light"] .history-sum-bar,
+[data-theme="light"] .note-sum-bar {
+  background-color: rgba(2, 132, 199, 0.08);
+  border-color: rgba(2, 132, 199, 0.28);
+}
+
+[data-theme="light"] .history-sum-top,
+[data-theme="light"] .note-sum-info {
+  color: #0f172a;
+}
+
+[data-theme="light"] .import-banner {
+  background-color: #eff6ff;
+  border-color: rgba(2, 132, 199, 0.35);
+}
+
+[data-theme="light"] .import-banner-text {
+  color: #0f172a;
+}
+
+[data-theme="light"] .toast-banner {
+  background-color: #ffffff;
+  color: #0f172a;
+  box-shadow: 0 14px 30px -10px rgba(15, 23, 42, 0.25);
+}
+
+[data-theme="light"] .toast-banner.is-error {
+  color: #b91c1c;
+}
+
 /* Responsive breakpoint */
 @media (max-width: 1079px) {
   .app-shell {

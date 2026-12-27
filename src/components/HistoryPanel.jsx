@@ -1,5 +1,9 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { formatExpressionDisplay, formatPlainNumber } from "../utils/calculator";
+import {
+  formatDisplayNumber,
+  formatExpressionDisplay,
+  formatPlainNumber,
+} from "../utils/calculator";
 import { copyTextToClipboard, formatThaiDateTime } from "../utils/storageAndFiles";
 
 function getCopyableValues(item) {
@@ -28,12 +32,15 @@ export default function HistoryPanel({
   onDeleteItem,
   onClearAll,
   onUseResult,
+  onUseSumValue,
   onSendToNote,
+  onSendSumToNote,
 }) {
   const [searchQuery, setSearchQuery] = useState("");
-  const [kindFilter, setKindFilter] = useState("all"); // "all" | "basic" | "currency"
+  const [kindFilter, setKindFilter] = useState("all"); // "all" | "basic" | "advance_si" | "currency"
   const [confirmClear, setConfirmClear] = useState(false);
-  const [copiedKey, setCopiedKey] = useState(null); // `${item.id}:comma` | `${item.id}:plain`
+  const [selectedIds, setSelectedIds] = useState([]);
+  const [copiedKey, setCopiedKey] = useState(null); // `${item.id}:comma` | `${item.id}:plain` | "sum"
   const copyTimerRef = useRef(null);
 
   useEffect(() => {
@@ -41,6 +48,45 @@ export default function HistoryPanel({
       if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
     };
   }, []);
+
+  // Keep selectedIds synced when history entries are deleted or cleared
+  useEffect(() => {
+    const validIds = new Set(history.map((item) => item.id));
+    setSelectedIds((prev) => {
+      const next = prev.filter((id) => validIds.has(id));
+      return next.length === prev.length ? prev : next;
+    });
+  }, [history]);
+
+  const selectedSet = useMemo(() => new Set(selectedIds), [selectedIds]);
+
+  const selectedSummary = useMemo(() => {
+    if (selectedIds.length === 0) return null;
+    const picked = history.filter((item) => selectedSet.has(item.id));
+    let sum = 0;
+    let validCount = 0;
+    for (const item of picked) {
+      const n = Number(item.rawResult);
+      if (Number.isFinite(n)) {
+        sum += n;
+        validCount += 1;
+      }
+    }
+    const cleanSum = Object.is(sum, -0) ? 0 : Number(sum.toPrecision(12));
+    return {
+      items: picked,
+      count: validCount,
+      total: cleanSum,
+      formattedTotal: formatDisplayNumber(cleanSum, 10),
+      plainTotal: formatPlainNumber(cleanSum, 10),
+    };
+  }, [history, selectedIds.length, selectedSet]);
+
+  const toggleSelectItem = (id) => {
+    setSelectedIds((prev) =>
+      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id],
+    );
+  };
 
   const filteredHistory = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -154,6 +200,49 @@ export default function HistoryPanel({
         </div>
       </div>
 
+      {selectedSummary && selectedSummary.count > 0 && (
+        <div className="history-sum-bar" role="region" aria-label="สรุปยอดรวมรายการที่เลือก">
+          <div className="history-sum-top">
+            <span className="history-sum-label">
+              เลือก {selectedSummary.count} รายการ • รวมยอด
+            </span>
+            <strong className="history-sum-value">= {selectedSummary.formattedTotal}</strong>
+          </div>
+          <div className="history-sum-actions">
+            <button
+              type="button"
+              className="chip-btn"
+              onClick={() => onUseSumValue(selectedSummary.plainTotal)}
+              title="นำยอดรวมไปคำนวณต่อในเครื่องคิดเลข"
+            >
+              ใช้ยอดรวม
+            </button>
+            <button
+              type="button"
+              className="chip-btn chip-btn-accent"
+              onClick={() => onSendSumToNote(selectedSummary)}
+              title="ส่งสรุปยอดรวมเข้าไปในหน้าต่างโน้ต"
+            >
+              + ส่งเข้าโน้ต
+            </button>
+            <button
+              type="button"
+              className="chip-btn"
+              onClick={() => handleCopyValue("sum", selectedSummary.formattedTotal)}
+            >
+              {copiedKey === "sum" ? "คัดลอกแล้ว ✓" : "คัดลอก"}
+            </button>
+            <button
+              type="button"
+              className="chip-btn"
+              onClick={() => setSelectedIds([])}
+            >
+              ยกเลิกเลือก
+            </button>
+          </div>
+        </div>
+      )}
+
       <div className="history-list">
         {history.length === 0 ? (
           <div className="empty-state">
@@ -179,12 +268,26 @@ export default function HistoryPanel({
             const commaKey = `${item.id}:comma`;
             const plainKey = `${item.id}:plain`;
 
+            const isChecked = selectedSet.has(item.id);
+
             return (
-              <article key={item.id} className="history-item">
+              <article
+                key={item.id}
+                className={`history-item ${isChecked ? "is-selected" : ""}`}
+              >
                 <div className="history-item-top">
-                  <span className={`kind-badge ${kindMeta.className}`}>
-                    {kindMeta.label}
-                  </span>
+                  <div className="history-item-left">
+                    <input
+                      type="checkbox"
+                      className="history-checkbox"
+                      checked={isChecked}
+                      onChange={() => toggleSelectItem(item.id)}
+                      aria-label={`เลือกรายการ ${displayExpr} เพื่อรวมยอด`}
+                    />
+                    <span className={`kind-badge ${kindMeta.className}`}>
+                      {kindMeta.label}
+                    </span>
+                  </div>
                   <span className="history-time">{formatThaiDateTime(item.timestamp)}</span>
                 </div>
 

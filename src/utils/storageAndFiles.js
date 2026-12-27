@@ -3,6 +3,8 @@ const NOTES_STORAGE_KEY = "react_calc_notes_v1";
 const ACTIVE_NOTE_STORAGE_KEY = "react_calc_active_note_v1";
 const CURRENCY_PREFS_STORAGE_KEY = "react_calc_currency_prefs_v1";
 const LAST_SAVED_HASH_STORAGE_KEY = "react_calc_last_saved_hash_v1";
+const MEMORY_STORAGE_KEY = "react_calc_memory_v1";
+const THEME_STORAGE_KEY = "react_calc_theme_v1";
 
 export const WORKSPACE_SCHEMA_VERSION = 1;
 export const MAX_NOTE_UNDO_STEPS = 50;
@@ -388,6 +390,42 @@ export function saveLastSavedHash(hash) {
     } else {
       localStorage.removeItem(LAST_SAVED_HASH_STORAGE_KEY);
     }
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+export function loadMemoryValue() {
+  try {
+    const raw = localStorage.getItem(MEMORY_STORAGE_KEY);
+    if (!raw) return 0;
+    const num = Number(raw);
+    return Number.isFinite(num) ? num : 0;
+  } catch {
+    return 0;
+  }
+}
+
+export function saveMemoryValue(value) {
+  try {
+    localStorage.setItem(MEMORY_STORAGE_KEY, String(Number.isFinite(value) ? value : 0));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+export function loadThemePreference() {
+  try {
+    const raw = localStorage.getItem(THEME_STORAGE_KEY);
+    return raw === "light" ? "light" : "dark";
+  } catch {
+    return "dark";
+  }
+}
+
+export function saveThemePreference(theme) {
+  try {
+    localStorage.setItem(THEME_STORAGE_KEY, theme === "light" ? "light" : "dark");
   } catch {
     // Ignore storage quota errors
   }

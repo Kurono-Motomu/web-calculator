@@ -5,7 +5,11 @@ import {
   formatThaiDateTime,
   getDateFilenameStamp,
 } from "../utils/storageAndFiles";
-import { formatDisplayNumber, formatExpressionDisplay } from "../utils/calculator";
+import {
+  formatDisplayNumber,
+  formatExpressionDisplay,
+  sumNumbersInNoteText,
+} from "../utils/calculator";
 
 export default function NotesPanel({
   notes,
@@ -26,6 +30,8 @@ export default function NotesPanel({
 }) {
   const [copied, setCopied] = useState(false);
   const [confirmDeleteNoteId, setConfirmDeleteNoteId] = useState(null);
+  const [quickSumInfo, setQuickSumInfo] = useState(null);
+  const [copiedSum, setCopiedSum] = useState(false);
 
   if (!activeNote) return null;
 
@@ -92,6 +98,33 @@ export default function NotesPanel({
     onInsertText(line);
   };
 
+  const handleQuickSumNote = () => {
+    const textarea = textareaRef?.current;
+    const hasSelection =
+      textarea &&
+      typeof textarea.selectionStart === "number" &&
+      typeof textarea.selectionEnd === "number" &&
+      textarea.selectionEnd > textarea.selectionStart;
+
+    const targetText = hasSelection
+      ? activeNote.content.slice(textarea.selectionStart, textarea.selectionEnd)
+      : activeNote.content;
+
+    const summary = sumNumbersInNoteText(targetText);
+    setQuickSumInfo({
+      ...summary,
+      scopeLabel: hasSelection ? "ข้อความที่คลุมเลือก" : "ทั้งหน้าโน้ต",
+    });
+  };
+
+  const handleCopyQuickSum = async () => {
+    if (!quickSumInfo) return;
+    const ok = await copyTextToClipboard(quickSumInfo.formattedTotal);
+    if (!ok) return;
+    setCopiedSum(true);
+    setTimeout(() => setCopiedSum(false), 1600);
+  };
+
   return (
     <section className="panel-card notes-panel" aria-label="หน้าต่างจดโน้ต">
       <div className="panel-header">
@@ -125,6 +158,7 @@ export default function NotesPanel({
               className={`note-tab ${isActive ? "is-active" : ""}`}
               onClick={() => {
                 setConfirmDeleteNoteId(null);
+                setQuickSumInfo(null);
                 onSelectNote(note.id);
               }}
             >
@@ -208,6 +242,14 @@ export default function NotesPanel({
             + แทรกผลคิดเลขล่าสุด
           </button>
         )}
+        <button
+          type="button"
+          className="chip-btn chip-btn-accent"
+          onClick={handleQuickSumNote}
+          title="รวมตัวเลขทั้งหมดในโน้ต (หรือคลุมดำเฉพาะบรรทัดที่ต้องการรวม)"
+        >
+          ∑ รวมเลข
+        </button>
         <button type="button" className="chip-btn" onClick={handleInsertCurrentTime}>
           + แทรกเวลา
         </button>
@@ -223,6 +265,51 @@ export default function NotesPanel({
           เซฟโน้ต (.txt)
         </button>
       </div>
+
+      {quickSumInfo && (
+        <div className="note-sum-bar" role="status">
+          <div className="note-sum-info">
+            {quickSumInfo.count > 0 ? (
+              <>
+                <span>
+                  รวมเลข ({quickSumInfo.scopeLabel} • {quickSumInfo.count} ค่า):
+                </span>
+                <strong>= {quickSumInfo.formattedTotal}</strong>
+              </>
+            ) : (
+              <span>ไม่พบตัวเลขใน{quickSumInfo.scopeLabel}</span>
+            )}
+          </div>
+          <div className="note-sum-actions">
+            {quickSumInfo.count > 0 && (
+              <>
+                <button
+                  type="button"
+                  className="chip-btn chip-btn-accent"
+                  onClick={() =>
+                    onInsertText(
+                      `รวมยอด (${quickSumInfo.count} รายการ) = ${quickSumInfo.formattedTotal}`,
+                    )
+                  }
+                >
+                  + แทรกลงโน้ต
+                </button>
+                <button type="button" className="chip-btn" onClick={handleCopyQuickSum}>
+                  {copiedSum ? "คัดลอกแล้ว ✓" : "คัดลอก"}
+                </button>
+              </>
+            )}
+            <button
+              type="button"
+              className="chip-btn"
+              onClick={() => setQuickSumInfo(null)}
+              aria-label="ปิดแถบสรุปยอด"
+            >
+              ✕
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Main Note Editor */}
       <textarea

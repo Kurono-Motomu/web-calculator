@@ -81,6 +81,35 @@ export const SI_UNIT_CATEGORIES = [
     })),
   },
   {
+    id: "data",
+    label: "ขนาดข้อมูล (Bit / Byte / GB)",
+    defaultFrom: "MB",
+    defaultTo: "KB",
+    units: [
+      { id: "bit", symbol: "bit", name: "บิต (1/8 Byte)", badge: "÷8", factor: 0.125 },
+      { id: "B", symbol: "B", name: "ไบต์ (Byte)", badge: "1B", factor: 1 },
+      { id: "KB", symbol: "KB", name: "กิโลไบต์ (ฐาน 10)", power10: 3, factor: 1e3 },
+      { id: "MB", symbol: "MB", name: "เมกะไบต์ (ฐาน 10)", power10: 6, factor: 1e6 },
+      { id: "GB", symbol: "GB", name: "กิกะไบต์ (ฐาน 10)", power10: 9, factor: 1e9 },
+      { id: "TB", symbol: "TB", name: "เทราไบต์ (ฐาน 10)", power10: 12, factor: 1e12 },
+      { id: "KiB", symbol: "KiB", name: "กิบิไบต์ (1,024 B)", badge: "2¹⁰", factor: 1024 },
+      { id: "MiB", symbol: "MiB", name: "เมบิไบต์ (1,024² B)", badge: "2²⁰", factor: 1024 ** 2 },
+      { id: "GiB", symbol: "GiB", name: "กิบิไบต์ (1,024³ B)", badge: "2³⁰", factor: 1024 ** 3 },
+    ],
+  },
+  {
+    id: "temperature",
+    label: "อุณหภูมิ (°C / °F / K)",
+    defaultFrom: "C",
+    defaultTo: "F",
+    isAffine: true,
+    units: [
+      { id: "C", symbol: "°C", name: "องศาเซลเซียส", badge: "°C" },
+      { id: "F", symbol: "°F", name: "องศาฟาเรนไฮต์", badge: "°F" },
+      { id: "K", symbol: "K", name: "เคลวิน (สมบูรณ์)", badge: "K" },
+    ],
+  },
+  {
     id: "frequency",
     label: "ความถี่ (Hz / MHz)",
     defaultFrom: "kHz",
@@ -133,9 +162,36 @@ export function getDisplayUnitSymbol(unit, categoryId, baseSymbol = "s") {
   return unit.symbol;
 }
 
+function convertTemperature(amount, fromId, toId) {
+  if (fromId === toId) return amount;
+
+  let celsius;
+  if (fromId === "C") {
+    celsius = amount;
+  } else if (fromId === "F") {
+    celsius = ((amount - 32) * 5) / 9;
+  } else if (fromId === "K") {
+    celsius = amount - 273.15;
+  } else {
+    return null;
+  }
+
+  if (toId === "C") return celsius;
+  if (toId === "F") return (celsius * 9) / 5 + 32;
+  if (toId === "K") return celsius + 273.15;
+  return null;
+}
+
+export function isBelowAbsoluteZero(amount, unitId) {
+  if (!Number.isFinite(amount)) return false;
+  const kelvin = convertTemperature(amount, unitId, "K");
+  return kelvin !== null && kelvin < -1e-9;
+}
+
 /**
- * Convert between any two units in a compatible SI category.
- * Uses exact base-10 exponent differences when both units are pure SI powers.
+ * Convert between any two units in a compatible SI/engineering category.
+ * Uses exact base-10 exponent differences when both units are pure SI powers,
+ * and affine formulas for Temperature (°C / °F / K).
  */
 export function convertCategoryUnit(amount, fromId, toId, categoryId) {
   if (!Number.isFinite(amount)) return null;
@@ -145,14 +201,16 @@ export function convertCategoryUnit(amount, fromId, toId, categoryId) {
   if (!fromUnit || !toUnit) return null;
 
   let raw;
-  if (typeof fromUnit.power10 === "number" && typeof toUnit.power10 === "number") {
+  if (category.id === "temperature") {
+    raw = convertTemperature(amount, fromId, toId);
+  } else if (typeof fromUnit.power10 === "number" && typeof toUnit.power10 === "number") {
     const expDiff = fromUnit.power10 - toUnit.power10;
     raw = amount * Math.pow(10, expDiff);
   } else {
     raw = (amount * fromUnit.factor) / toUnit.factor;
   }
 
-  if (!Number.isFinite(raw)) return null;
+  if (raw === null || !Number.isFinite(raw)) return null;
   const cleaned = Object.is(raw, -0) ? 0 : Number(raw.toPrecision(12));
   return Object.is(cleaned, -0) ? 0 : cleaned;
 }

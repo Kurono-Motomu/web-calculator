@@ -341,6 +341,110 @@ export function getLivePreview(expr, { angleMode = "DEG" } = {}) {
 }
 
 /**
+ * Apply retail-friendly percentage behavior:
+ * - "1000+7"  -> "1000+70"   (7% of 1000)
+ * - "1000-15" -> "1000-150"  (15% of 1000)
+ * - "1000×7"  -> "1000×0.07" (simple percentage multiplier)
+ * - "7"       -> "0.07"
+ */
+export function applySmartPercentage(expr, { angleMode = "DEG" } = {}) {
+  if (!expr) return expr;
+  const str = String(expr);
+  const match = str.match(/^(.*?)([+\-×÷^])?([0-9]+(?:\.[0-9]+)?|\.[0-9]+)$/);
+  if (!match) return str;
+
+  const [, prefix, op, lastNumStr] = match;
+  const lastNum = Number(lastNumStr);
+  if (!Number.isFinite(lastNum)) return str;
+
+  let pctVal;
+  if ((op === "+" || op === "-") && prefix && prefix.trim() !== "") {
+    const baseEval = evaluateExpression(prefix, { angleMode });
+    if (baseEval && baseEval !== "Error") {
+      const baseNum = Number(baseEval);
+      if (Number.isFinite(baseNum)) {
+        pctVal = (Math.abs(baseNum) * lastNum) / 100;
+      }
+    }
+  }
+
+  if (pctVal === undefined) {
+    pctVal = lastNum / 100;
+  }
+
+  if (!Number.isFinite(pctVal)) return str;
+  const normalized = Object.is(pctVal, -0) ? 0 : Number(pctVal.toPrecision(12));
+  const formattedPct = String(Object.is(normalized, -0) ? 0 : normalized);
+  return `${prefix || ""}${op || ""}${formattedPct}`;
+}
+
+/**
+ * Extract and sum numeric values from note text intelligently:
+ * - Ignores bracketed timestamps like [27 ธ.ค. 2569 21:30] and HH:MM clock times
+ * - Skips summary lines starting with "รวมยอด"
+ * - On lines containing "= <number>", uses only the result after "=" so
+ *   equations like "11,000 × 9 = 99,000" contribute 99,000 instead of all operands
+ */
+export function sumNumbersInNoteText(text) {
+  if (!text || !String(text).trim()) {
+    return { count: 0, values: [], total: 0, formattedTotal: "0", plainTotal: "0" };
+  }
+
+  const lines = String(text).split(/\r?\n/);
+  const values = [];
+  const numPattern = /(?<![0-9.,])(-?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?)/g;
+
+  for (const rawLine of lines) {
+    const trimmed = rawLine.trim();
+    if (!trimmed) continue;
+    if (/^(รวมยอด|SUM\b)/i.test(trimmed)) continue;
+
+    // Strip bracketed timestamps [...], parenthetical rate/fee notes (...), and HH:MM clock strings
+    const cleanedLine = trimmed
+      .replace(/\[[^\]]*\]/g, " ")
+      .replace(/\([^)]*\)/g, " ")
+      .replace(/\b\d{1,2}:\d{2}(?::\d{2})?\b/g, " ");
+
+    // If line has "= <number>", extract only the value right after the last "="
+    const eqIndex = cleanedLine.lastIndexOf("=");
+    if (eqIndex >= 0) {
+      const afterEq = cleanedLine.slice(eqIndex + 1);
+      const eqMatch = afterEq.match(
+        /^\s*(-?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?)/,
+      );
+      if (eqMatch) {
+        const n = Number(eqMatch[1].replace(/,/g, ""));
+        if (Number.isFinite(n)) {
+          values.push(n);
+          continue;
+        }
+      }
+    }
+
+    let match;
+    numPattern.lastIndex = 0;
+    while ((match = numPattern.exec(cleanedLine)) !== null) {
+      const n = Number(match[1].replace(/,/g, ""));
+      if (Number.isFinite(n)) {
+        values.push(n);
+      }
+    }
+  }
+
+  const rawTotal = values.reduce((acc, v) => acc + v, 0);
+  const total = Object.is(rawTotal, -0) ? 0 : Number(rawTotal.toPrecision(12));
+  const cleanTotal = Object.is(total, -0) ? 0 : total;
+
+  return {
+    count: values.length,
+    values,
+    total: cleanTotal,
+    formattedTotal: formatDisplayNumber(cleanTotal, 10),
+    plainTotal: formatPlainNumber(cleanTotal, 10),
+  };
+}
+
+/**
  * Format numeric values cleanly with thousand separators for display.
  * Switches to scientific format for extreme magnitudes (< 1e-9 or >= 1e15).
  */

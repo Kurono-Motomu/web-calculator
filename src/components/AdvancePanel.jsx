@@ -14,6 +14,7 @@ import {
   formatScientificAndSi,
   getDisplayUnitSymbol,
   getUnitCategory,
+  isBelowAbsoluteZero,
   toSuperscript,
 } from "../utils/unitPrefixes";
 
@@ -26,15 +27,35 @@ const QUICK_UNIT_POWERS = [
   { label: "10⁶", value: "1000000" },
 ];
 
+const QUICK_TEMP_VALUES = [
+  { label: "-40", value: "-40" },
+  { label: "0", value: "0" },
+  { label: "25", value: "25" },
+  { label: "37", value: "37" },
+  { label: "100", value: "100" },
+];
+
+const QUICK_DATA_VALUES = [
+  { label: "1", value: "1" },
+  { label: "8", value: "8" },
+  { label: "100", value: "100" },
+  { label: "1,024", value: "1024" },
+  { label: "4,096", value: "4096" },
+];
+
 export default function AdvancePanel({
   expression,
   result,
   isEvaluated,
   angleMode,
   isActive,
+  memoryValue = 0,
+  lastAnswer = "",
   onToggleAngleMode,
   onInput,
   onScientificToken,
+  onMemoryAction,
+  onRecallAns,
   onPasteDigits,
   onClear,
   onDelete,
@@ -272,7 +293,24 @@ export default function AdvancePanel({
     setCategoryId(nextCat.id);
     setFromUnitId(nextCat.defaultFrom);
     setToUnitId(nextCat.defaultTo);
+    if (nextCat.id === "temperature") {
+      setUnitAmountText("25");
+    } else if (nextCat.id === "data") {
+      setUnitAmountText("1");
+    }
   };
+
+  const quickUnitPresets =
+    category.id === "temperature"
+      ? QUICK_TEMP_VALUES
+      : category.id === "data"
+        ? QUICK_DATA_VALUES
+        : QUICK_UNIT_POWERS;
+
+  const belowAbsoluteZero =
+    category.id === "temperature" &&
+    !Number.isNaN(numericUnitAmount) &&
+    isBelowAbsoluteZero(numericUnitAmount, fromUnit.id);
 
   const handleSendSciToSiConverter = () => {
     if (!hasValidResult) return;
@@ -319,6 +357,22 @@ export default function AdvancePanel({
       {subTab === "sci" ? (
         <>
           <div className="screen" aria-live="polite">
+            {(memoryValue !== 0 || lastAnswer) && (
+              <div className="screen-status-row">
+                {memoryValue !== 0 ? (
+                  <span className="memory-indicator">
+                    M = {formatDisplayNumber(memoryValue, 8)}
+                  </span>
+                ) : (
+                  <span />
+                )}
+                {lastAnswer && (
+                  <span className="ans-indicator">
+                    Ans = {formatDisplayNumber(lastAnswer, 8)}
+                  </span>
+                )}
+              </div>
+            )}
             <div className="expression-text">{formattedExpression || "0"}</div>
             <div
               className={`result-text ${result === "Error" ? "is-error" : ""} ${
@@ -388,6 +442,48 @@ export default function AdvancePanel({
               )}
             </div>
           )}
+
+          {/* Memory & Ans compact row */}
+          <div className="memory-vat-bar" role="group" aria-label="หน่วยความจำและ Ans">
+            <button
+              type="button"
+              className="mini-func-btn"
+              onClick={() => onMemoryAction("MC")}
+              disabled={memoryValue === 0}
+            >
+              MC
+            </button>
+            <button
+              type="button"
+              className="mini-func-btn"
+              onClick={() => onMemoryAction("MR")}
+              disabled={memoryValue === 0}
+            >
+              MR
+            </button>
+            <button
+              type="button"
+              className="mini-func-btn"
+              onClick={() => onMemoryAction("M+")}
+            >
+              M+
+            </button>
+            <button
+              type="button"
+              className="mini-func-btn"
+              onClick={() => onMemoryAction("M-")}
+            >
+              M-
+            </button>
+            <button
+              type="button"
+              className="mini-func-btn mini-func-accent"
+              onClick={onRecallAns}
+              disabled={!lastAnswer}
+            >
+              Ans
+            </button>
+          </div>
 
           {/* Scientific & Powers rows */}
           <div className="sci-grid">
@@ -677,7 +773,7 @@ export default function AdvancePanel({
               placeholder="กรอกตัวเลข เช่น 0.001 หรือ 1000"
             />
             <div className="preset-row">
-              {QUICK_UNIT_POWERS.map((p) => (
+              {quickUnitPresets.map((p) => (
                 <button
                   key={p.label}
                   type="button"
@@ -763,7 +859,12 @@ export default function AdvancePanel({
             <div className="conversion-main-value">
               {formattedUnitConverted} <span className="currency-code-badge">{toSymbol}</span>
             </div>
-            {unitSciInfo && (
+            {belowAbsoluteZero && (
+              <div className="fee-breakdown-line">
+                หมายเหตุ: ค่านี้ต่ำกว่าศูนย์สัมบูรณ์ทางฟิสิกส์ (0 K = -273.15 °C = -459.67 °F)
+              </div>
+            )}
+            {unitSciInfo && category.id !== "temperature" && (
               <div className="unit-rates-meta">
                 <span>
                   รูปสัญกรณ์: {unitSciInfo.sciText} {toSymbol}
@@ -842,7 +943,8 @@ export default function AdvancePanel({
                   : convertCategoryUnit(numericUnitAmount, fromUnit.id, u.id, category.id);
                 const isSelected = u.id === toUnit.id;
                 const powerBadge =
-                  typeof u.power10 === "number" ? `10${toSuperscript(u.power10)}` : "";
+                  u.badge ||
+                  (typeof u.power10 === "number" ? `10${toSuperscript(u.power10)}` : "×");
 
                 return (
                   <button
@@ -853,7 +955,7 @@ export default function AdvancePanel({
                     onClick={() => setToUnitId(u.id)}
                   >
                     <div className="watchlist-country">
-                      <span className="si-power-badge">{powerBadge || "×"}</span>
+                      <span className="si-power-badge">{powerBadge}</span>
                       <div className="watchlist-names">
                         <span className="currency-code">{sym}</span>
                         <span className="currency-name">{u.name}</span>
