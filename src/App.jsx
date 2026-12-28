@@ -680,6 +680,23 @@ export default function App() {
     showToast("บันทึกการแปลงหน่วย SI ลงประวัติแล้ว", "success");
   };
 
+  const handleSaveAdvanceToHistory = ({ expression: expr, result: resLabel, rawResult }) => {
+    if (rawResult && rawResult !== "Error" && Number.isFinite(Number(rawResult))) {
+      setLastAnswer(String(rawResult));
+    }
+    const entry = {
+      id: createId("hist"),
+      kind: "advance",
+      expression: expr,
+      result: resLabel,
+      rawResult: String(rawResult ?? ""),
+      note: "",
+      timestamp: new Date().toISOString(),
+    };
+    setHistory((prev) => [entry, ...prev]);
+    showToast("บันทึกผลคำนวณลงประวัติแล้ว", "success");
+  };
+
   const handleUpdateHistoryNote = (id, note) => {
     setHistory((prev) => prev.map((item) => (item.id === id ? { ...item, note } : item)));
   };
@@ -1305,6 +1322,7 @@ export default function App() {
               onEqual={handleEqual}
               onInsertTextToNote={handleInsertTextToNote}
               onSaveUnitHistory={handleSaveUnitToHistory}
+              onSaveAdvanceHistory={handleSaveAdvanceToHistory}
             />
           ) : (
             <CurrencyPanel

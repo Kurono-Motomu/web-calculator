@@ -1619,6 +1619,492 @@ textarea {
   color: #b91c1c;
 }
 
+/* Plan A: Advance MODE dropdown, 2D Natural Fraction Display, Equation & Base-N */
+.advance-mode-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.advance-mode-trigger {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background-color: #0f172a;
+  color: #f8fafc;
+  border: 1px solid rgba(56, 189, 248, 0.28);
+  border-radius: 12px;
+  padding: 8px 12px;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  text-align: left;
+  transition: border-color 0.12s ease;
+}
+
+.advance-mode-trigger:hover,
+.advance-mode-trigger.is-open {
+  border-color: #38bdf8;
+}
+
+.mode-icon-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 30px;
+  height: 24px;
+  padding: 0 6px;
+  border-radius: 7px;
+  font-size: 11.5px;
+  font-weight: 700;
+  background-color: rgba(168, 85, 247, 0.2);
+  color: #d8b4fe;
+  flex-shrink: 0;
+}
+
+.mode-trigger-label {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.mode-trigger-caret {
+  font-size: 12px;
+  color: #94a3b8;
+}
+
+.advance-mode-menu {
+  background-color: #0f172a;
+  border: 1px solid rgba(56, 189, 248, 0.32);
+  border-radius: 14px;
+  padding: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.advance-mode-option {
+  width: 100%;
+  border: 1px solid transparent;
+  background: transparent;
+  color: #e2e8f0;
+  border-radius: 10px;
+  padding: 8px 10px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  cursor: pointer;
+  text-align: left;
+}
+
+.advance-mode-option:hover {
+  background-color: rgba(56, 189, 248, 0.1);
+}
+
+.advance-mode-option.is-selected {
+  background-color: rgba(14, 165, 233, 0.16);
+  border-color: rgba(56, 189, 248, 0.4);
+}
+
+.mode-option-text {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.mode-option-text strong {
+  font-size: 13px;
+  color: #f8fafc;
+}
+
+.mode-option-text small {
+  font-size: 11px;
+  color: #94a3b8;
+  line-height: 1.35;
+}
+
+/* 2D Stacked Natural Fraction Display */
+.natural-screen {
+  min-height: 124px;
+}
+
+.natural-math-display {
+  width: 100%;
+  min-height: 52px;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 2px;
+  font-size: 20px;
+  color: #f8fafc;
+  cursor: text;
+  padding: 4px 0;
+}
+
+.math-empty-root {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.math-placeholder {
+  color: #64748b;
+  font-size: 15px;
+}
+
+.math-sequence {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 1px;
+}
+
+.math-token {
+  padding: 1px 1px;
+}
+
+.math-token.is-op {
+  padding: 0 4px;
+  color: #7dd3fc;
+}
+
+.math-token.is-var {
+  font-style: italic;
+  font-weight: 700;
+  color: #fcd34d;
+  padding: 0 2px;
+}
+
+.math-frac {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  vertical-align: middle;
+  margin: 0 5px;
+  min-width: 34px;
+}
+
+.math-frac-num,
+.math-frac-den {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 28px;
+  min-height: 24px;
+  padding: 2px 6px;
+  border-radius: 6px;
+  font-size: 17px;
+  cursor: pointer;
+}
+
+.math-frac-num.is-focused-slot,
+.math-frac-den.is-focused-slot {
+  background-color: rgba(56, 189, 248, 0.14);
+  outline: 1px solid rgba(56, 189, 248, 0.45);
+}
+
+.math-frac-bar {
+  width: 100%;
+  height: 2px;
+  background-color: #e2e8f0;
+  margin: 2px 0;
+  border-radius: 2px;
+}
+
+.math-slot-empty {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  min-height: 20px;
+}
+
+.math-slot-box {
+  color: #64748b;
+  font-size: 14px;
+}
+
+.math-caret {
+  display: inline-block;
+  width: 2px;
+  height: 1.15em;
+  background-color: #38bdf8;
+  border-radius: 2px;
+  animation: mathCaretBlink 1s steps(1) infinite;
+}
+
+@keyframes mathCaretBlink {
+  0%, 49% {
+    opacity: 1;
+  }
+  50%, 100% {
+    opacity: 0;
+  }
+}
+
+.fraction-pill {
+  margin-left: 8px;
+  font-size: 14px;
+  font-weight: 700;
+  color: #d8b4fe;
+  background-color: rgba(168, 85, 247, 0.18);
+  padding: 2px 8px;
+  border-radius: 999px;
+  vertical-align: middle;
+}
+
+.dpad-cluster {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  background-color: rgba(15, 23, 42, 0.55);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  border-radius: 14px;
+  padding: 8px 12px;
+}
+
+.dpad-side-actions {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.dpad-action-btn {
+  width: 100%;
+  height: 36px;
+  padding: 0 10px;
+}
+
+.dpad-pad {
+  display: grid;
+  grid-template-columns: 36px 40px 36px;
+  grid-template-rows: 28px 28px 28px;
+  grid-template-areas:
+    ". up ."
+    "left center right"
+    ". down .";
+  align-items: center;
+  justify-items: center;
+  gap: 2px;
+  background-color: #0f172a;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 999px;
+  padding: 5px 8px;
+  flex-shrink: 0;
+}
+
+.dpad-btn {
+  width: 100%;
+  height: 100%;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  background-color: #334155;
+  color: #f8fafc;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: filter 0.1s ease, transform 0.08s ease;
+  user-select: none;
+}
+
+.dpad-btn:hover:not(:disabled) {
+  filter: brightness(1.18);
+  border-color: rgba(56, 189, 248, 0.5);
+}
+
+.dpad-btn:active:not(:disabled) {
+  transform: scale(0.93);
+}
+
+.dpad-btn:disabled {
+  opacity: 0.32;
+  cursor: not-allowed;
+}
+
+.dpad-up {
+  grid-area: up;
+  border-radius: 12px 12px 4px 4px;
+}
+
+.dpad-down {
+  grid-area: down;
+  border-radius: 4px 4px 12px 12px;
+}
+
+.dpad-left {
+  grid-area: left;
+  border-radius: 12px 4px 4px 12px;
+}
+
+.dpad-right {
+  grid-area: right;
+  border-radius: 4px 12px 12px 4px;
+}
+
+.dpad-center {
+  grid-area: center;
+  width: 14px;
+  height: 14px;
+  border-radius: 999px;
+  background-color: rgba(148, 163, 184, 0.2);
+}
+
+.btn-sci:disabled,
+.btn-compact:disabled {
+  opacity: 0.32;
+  cursor: not-allowed;
+}
+
+/* Equation & Quadratic Panel */
+.equation-panel,
+.quad-panel,
+.basen-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.equation-solve-box {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.eq-input-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.eq-mini-input {
+  max-width: 170px;
+  font-weight: 600;
+  text-align: right;
+}
+
+.quad-inputs {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+
+/* Base-N Panel */
+.basen-screen {
+  min-height: 104px;
+}
+
+.basen-readout-list {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.basen-readout-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  background-color: #0f172a;
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  border-radius: 10px;
+  padding: 4px 6px;
+}
+
+.basen-readout-row.is-active {
+  border-color: rgba(56, 189, 248, 0.45);
+  background-color: rgba(14, 165, 233, 0.1);
+}
+
+.basen-row-select {
+  flex: 1;
+  min-width: 0;
+  border: none;
+  background: transparent;
+  color: inherit;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  text-align: left;
+  padding: 3px 4px;
+}
+
+.basen-tag {
+  font-size: 11px;
+  font-weight: 700;
+  color: #7dd3fc;
+  min-width: 34px;
+}
+
+.basen-val {
+  font-size: 12.5px;
+  font-weight: 600;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  color: #f8fafc;
+  word-break: break-all;
+}
+
+.basen-hex-grid {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 6px;
+}
+
+/* Light Theme overrides for Plan A components */
+[data-theme="light"] .advance-mode-trigger,
+[data-theme="light"] .advance-mode-menu,
+[data-theme="light"] .basen-readout-row,
+[data-theme="light"] .dpad-cluster,
+[data-theme="light"] .dpad-pad {
+  background-color: #f8fafc;
+  border-color: rgba(15, 23, 42, 0.14);
+  color: #0f172a;
+}
+
+[data-theme="light"] .dpad-btn {
+  background-color: #e2e8f0;
+  color: #0f172a;
+  border-color: rgba(15, 23, 42, 0.12);
+}
+
+[data-theme="light"] .mode-option-text strong,
+[data-theme="light"] .natural-math-display,
+[data-theme="light"] .basen-val {
+  color: #0f172a;
+}
+
+[data-theme="light"] .mode-option-text small {
+  color: #475569;
+}
+
+[data-theme="light"] .mode-icon-badge,
+[data-theme="light"] .fraction-pill {
+  background-color: rgba(147, 51, 234, 0.12);
+  color: #6b21a8;
+}
+
+[data-theme="light"] .math-frac-bar {
+  background-color: #0f172a;
+}
+
+[data-theme="light"] .math-token.is-op,
+[data-theme="light"] .basen-tag {
+  color: #0284c7;
+}
+
+[data-theme="light"] .math-token.is-var {
+  color: #b45309;
+}
+
 /* Responsive breakpoint */
 @media (max-width: 1079px) {
   .app-shell {

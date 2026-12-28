@@ -1,4 +1,7 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import NaturalMathDisplay from "./NaturalMathDisplay";
+import EquationModePanel from "./EquationModePanel";
+import BaseNModePanel from "./BaseNModePanel";
 import {
   formatDecimalInputString,
   formatDisplayNumber,
@@ -6,6 +9,18 @@ import {
   formatPlainNumber,
   getLivePreview,
 } from "../utils/calculator";
+import {
+  astToExpression,
+  astToReadableString,
+  createEmptyDoc,
+  decimalToFraction,
+  deleteBeforeCursor,
+  evaluateAstDoc,
+  insertFractionAtCursor,
+  insertTokenAtCursor,
+  moveCursor,
+  stringToDoc,
+} from "../utils/fractionMath";
 import { copyTextToClipboard } from "../utils/storageAndFiles";
 import {
   BASE_UNIT_SYMBOLS,
@@ -17,6 +32,33 @@ import {
   isBelowAbsoluteZero,
   toSuperscript,
 } from "../utils/unitPrefixes";
+
+const ADVANCE_MODES = [
+  {
+    id: "sci",
+    icon: "√x",
+    label: "วิทยาศาสตร์ & เศษส่วน",
+    desc: "ยกกำลัง 10ˣ, ตรีโกณมิติ, ลอการิทึม, พิมพ์เศษส่วนบน–ล่าง",
+  },
+  {
+    id: "si",
+    icon: "SI",
+    label: "แปลงหน่วย SI & วิศวกรรม",
+    desc: "เวลา (ms/µs/ns), คำอุปสรรค 10ⁿ, Bit/Byte, อุณหภูมิ",
+  },
+  {
+    id: "equation",
+    icon: "f(x)",
+    label: "สมการ & แทนค่า x",
+    desc: "เศษส่วนติดตัวแปร (4x-9)/8, แก้สมการ, กำลังสอง ax²+bx+c=0",
+  },
+  {
+    id: "base_n",
+    icon: "01",
+    label: "ฐานเลข (Base-N)",
+    desc: "DEC / BIN / OCT / HEX และ Bitwise (AND, OR, XOR, NOT)",
+  },
+];
 
 const QUICK_UNIT_POWERS = [
   { label: "10⁻⁹", value: "0.000000001" },
@@ -62,11 +104,18 @@ export default function AdvancePanel({
   onEqual,
   onInsertTextToNote,
   onSaveUnitHistory,
+  onSaveAdvanceHistory,
 }) {
-  const [subTab, setSubTab] = useState("sci"); // "sci" | "si"
+  const [subTab, setSubTab] = useState("sci"); // "sci" | "si" | "equation" | "base_n"
+  const [modeMenuOpen, setModeMenuOpen] = useState(false);
   const [copiedMode, setCopiedMode] = useState(null);
   const scopeRef = useRef(null);
   const copyTimerRef = useRef(null);
+
+  // 2D Stacked Fraction state for Scientific mode (null when in standard linear mode)
+  const [fracDoc, setFracDoc] = useState(null);
+  const [fracResult, setFracResult] = useState("");
+  const [fracEvaluated, setFracEvaluated] = useState(false);
 
   // SI Unit converter state
   const [categoryId, setCategoryId] = useState("time");
@@ -82,6 +131,122 @@ export default function AdvancePanel({
       if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
     };
   }, []);
+
+  const isFracActive = fracDoc !== null;
+
+  const handleFracInsertToken = (token) => {
+    if (fracEvaluated) {
+      const isOp = ["+", "-", "×", "÷", "^"].includes(token);
+      if (isOp && fracResult && fracResult !== "Error") {
+        let next = stringToDoc(fracResult);
+        next = insertTokenAtCursor(next, token);
+        setFracDoc(next);
+      } else {
+        let next = createEmptyDoc();
+        next = insertTokenAtCursor(next, token);
+        setFracDoc(next);
+      }
+      setFracResult("");
+      setFracEvaluated(false);
+      return;
+    }
+    setFracDoc((prev) => insertTokenAtCursor(prev || createEmptyDoc(), token));
+  };
+
+  const handleFracInsertFraction = () => {
+    if (!isFracActive) {
+      const seed = isEvaluated
+        ? result && result !== "Error"
+          ? stringToDoc(result)
+          : createEmptyDoc()
+        : stringToDoc(expression);
+      setFracDoc(insertFractionAtCursor(seed));
+      setFracResult("");
+      setFracEvaluated(false);
+      return;
+    }
+    if (fracEvaluated) {
+      const seed =
+        fracResult && fracResult !== "Error" ? stringToDoc(fracResult) : createEmptyDoc();
+      setFracDoc(insertFractionAtCursor(seed));
+      setFracResult("");
+      setFracEvaluated(false);
+      return;
+    }
+    setFracDoc((prev) => insertFractionAtCursor(prev));
+  };
+
+  const handleFracClear = () => {
+    setFracDoc(null);
+    setFracResult("");
+    setFracEvaluated(false);
+    onClear();
+  };
+
+  const handleFracDelete = () => {
+    if (fracEvaluated) {
+      handleFracClear();
+      return;
+    }
+    setFracDoc((prev) => {
+      if (!prev) return null;
+      const next = deleteBeforeCursor(prev);
+      return next.nodes.length === 0 ? null : next;
+    });
+  };
+
+  const handleFracEqual = () => {
+    if (!fracDoc) return;
+    const res = evaluateAstDoc(fracDoc, { angleMode });
+    setFracResult(res);
+    setFracEvaluated(true);
+
+    if (res && res !== "Error") {
+      const readable = astToReadableString(fracDoc.nodes);
+      const fracExact = decimalToFraction(res);
+      const displayVal = formatDisplayNumber(res, 10);
+      const resLabel = fracExact ? `${displayVal} (${fracExact.text})` : displayVal;
+      onSaveAdvanceHistory({
+        expression: readable,
+        result: resLabel,
+        rawResult: res,
+      });
+    }
+  };
+
+  const handleSciButton = (val) => {
+    if (isFracActive) {
+      handleFracInsertToken(val);
+    } else {
+      onInput(val);
+    }
+  };
+
+  const handleSciTokenButton = (type, value) => {
+    if (!isFracActive) {
+      onScientificToken(type, value);
+      return;
+    }
+    if (type === "raw" || type === "const" || type === "func") {
+      handleFracInsertToken(value);
+    } else if (type === "tenPow") {
+      handleFracInsertToken("1");
+      handleFracInsertToken("0");
+      handleFracInsertToken("^");
+    } else if (type === "timesTenPow") {
+      handleFracInsertToken("×");
+      handleFracInsertToken("1");
+      handleFracInsertToken("0");
+      handleFracInsertToken("^");
+    } else if (type === "square") {
+      handleFracInsertToken("^");
+      handleFracInsertToken("2");
+    } else if (type === "reciprocal") {
+      handleFracInsertToken("1");
+      handleFracInsertToken("÷");
+      handleFracInsertToken("(");
+    }
+  };
 
   useEffect(() => {
     if (!isActive || subTab !== "sci") return undefined;
@@ -101,44 +266,71 @@ export default function AdvancePanel({
       if (e.ctrlKey || e.metaKey || e.altKey) return;
 
       const key = e.key;
+
+      if (isFracActive) {
+        if (key === "ArrowLeft") {
+          e.preventDefault();
+          setFracDoc((p) => (p ? moveCursor(p, "left") : p));
+          return;
+        }
+        if (key === "ArrowRight") {
+          e.preventDefault();
+          setFracDoc((p) => (p ? moveCursor(p, "right") : p));
+          return;
+        }
+        if (key === "ArrowUp") {
+          e.preventDefault();
+          setFracDoc((p) => (p ? moveCursor(p, "up") : p));
+          return;
+        }
+        if (key === "ArrowDown") {
+          e.preventDefault();
+          setFracDoc((p) => (p ? moveCursor(p, "down") : p));
+          return;
+        }
+      }
+
       if (/^[0-9]$/.test(key) || key === ".") {
         e.preventDefault();
-        onInput(key);
+        handleSciButton(key);
       } else if (key === "+") {
         e.preventDefault();
-        onInput("+");
+        handleSciButton("+");
       } else if (key === "-") {
         e.preventDefault();
-        onInput("-");
+        handleSciButton("-");
       } else if (key === "*") {
         e.preventDefault();
-        onInput("×");
+        handleSciButton("×");
       } else if (key === "/") {
         e.preventDefault();
-        onInput("÷");
+        handleSciButton("÷");
       } else if (key === "^") {
         e.preventDefault();
-        onInput("^");
+        handleSciButton("^");
       } else if (key === "(" || key === ")") {
         e.preventDefault();
-        onScientificToken("raw", key);
+        handleSciTokenButton("raw", key);
       } else if (key === "Backspace") {
         e.preventDefault();
-        onDelete();
+        if (isFracActive) handleFracDelete();
+        else onDelete();
       } else if (key === "Escape") {
         e.preventDefault();
-        onClear();
+        handleFracClear();
       } else if (key === "Enter" || key === "=") {
         const isOutsideCalcButton =
           target && target.tagName === "BUTTON" && !target.closest(".advance-keypad-scope");
         if (isOutsideCalcButton) return;
         e.preventDefault();
-        onEqual();
+        if (isFracActive) handleFracEqual();
+        else onEqual();
       }
     };
 
     const handlePaste = (e) => {
       if (!scopeRef.current || scopeRef.current.offsetParent === null) return;
+      if (isFracActive) return;
       const target = e.target;
       if (
         target &&
@@ -161,16 +353,7 @@ export default function AdvancePanel({
       window.removeEventListener("keydown", handleKeyDown);
       window.removeEventListener("paste", handlePaste);
     };
-  }, [
-    isActive,
-    onClear,
-    onDelete,
-    onEqual,
-    onInput,
-    onPasteDigits,
-    onScientificToken,
-    subTab,
-  ]);
+  });
 
   const formattedUnitAmount = useMemo(
     () => formatDecimalInputString(unitAmountText),
@@ -245,20 +428,40 @@ export default function AdvancePanel({
     copyTimerRef.current = setTimeout(() => setCopiedMode(null), 1600);
   };
 
-  // Scientific readout values
-  const hasValidResult = result !== "" && result !== "Error";
-  const formattedExpression = formatExpressionDisplay(expression);
+  // Active Scientific readout values (supports both linear expression and 2D fraction doc)
+  const activeResult = isFracActive ? fracResult : result;
+  const activeEvaluated = isFracActive ? fracEvaluated : isEvaluated;
+  const hasValidResult = activeResult !== "" && activeResult !== "Error";
+  const formattedExpression = isFracActive
+    ? astToReadableString(fracDoc.nodes)
+    : formatExpressionDisplay(expression);
   const formattedResult =
-    result === "Error" ? "Error" : result ? formatDisplayNumber(result, 10) : "";
-  const plainResult = hasValidResult ? formatPlainNumber(result, 10) : "";
-  const livePreview = useMemo(
-    () => (isEvaluated ? "" : getLivePreview(expression, { angleMode })),
-    [angleMode, expression, isEvaluated],
-  );
+    activeResult === "Error"
+      ? "Error"
+      : activeResult
+        ? formatDisplayNumber(activeResult, 10)
+        : "";
+  const plainResult = hasValidResult ? formatPlainNumber(activeResult, 10) : "";
+
+  const livePreview = useMemo(() => {
+    if (activeEvaluated) return "";
+    if (isFracActive) {
+      const expr = astToExpression(fracDoc.nodes);
+      if (!expr) return "";
+      const evaluated = evaluateAstDoc(fracDoc, { angleMode });
+      return evaluated && evaluated !== "Error" ? evaluated : "";
+    }
+    return getLivePreview(expression, { angleMode });
+  }, [activeEvaluated, angleMode, expression, fracDoc, isFracActive]);
+
   const formattedPreview = livePreview ? formatDisplayNumber(livePreview, 10) : "";
+  const exactFractionResult = useMemo(
+    () => (hasValidResult ? decimalToFraction(activeResult) : null),
+    [activeResult, hasValidResult],
+  );
   const sciInfo = useMemo(
-    () => (hasValidResult ? formatScientificAndSi(result) : null),
-    [hasValidResult, result],
+    () => (hasValidResult ? formatScientificAndSi(activeResult) : null),
+    [activeResult, hasValidResult],
   );
 
   // SI Converter values
@@ -314,35 +517,31 @@ export default function AdvancePanel({
 
   const handleSendSciToSiConverter = () => {
     if (!hasValidResult) return;
-    setUnitAmountText(formatPlainNumber(result, 12));
+    setUnitAmountText(formatPlainNumber(activeResult, 12));
     setSubTab("si");
   };
 
+  const activeModeObj = ADVANCE_MODES.find((m) => m.id === subTab) || ADVANCE_MODES[0];
+
   return (
     <div ref={scopeRef} className="advance-panel advance-keypad-scope">
-      <div className="advance-subbar">
-        <div className="submode-pills" role="tablist" aria-label="เครื่องมือขั้นสูง">
-          <button
-            type="button"
-            role="tab"
-            aria-selected={subTab === "sci"}
-            className={`filter-pill ${subTab === "sci" ? "is-active" : ""}`}
-            onClick={() => setSubTab("sci")}
-          >
-            คำนวณยกกำลัง / วิทย์
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={subTab === "si"}
-            className={`filter-pill ${subTab === "si" ? "is-active" : ""}`}
-            onClick={() => setSubTab("si")}
-          >
-            แปลงหน่วย SI (10⁻³ / ms)
-          </button>
-        </div>
+      {/* Compact MODE ▾ Dropdown Header */}
+      <div className="advance-mode-bar">
+        <button
+          type="button"
+          className={`advance-mode-trigger ${modeMenuOpen ? "is-open" : ""}`}
+          onClick={() => setModeMenuOpen((prev) => !prev)}
+          aria-expanded={modeMenuOpen}
+          aria-haspopup="listbox"
+        >
+          <span className="mode-icon-badge">{activeModeObj.icon}</span>
+          <span className="mode-trigger-label">{activeModeObj.label}</span>
+          <span className="mode-trigger-caret" aria-hidden="true">
+            {modeMenuOpen ? "▲" : "▾"}
+          </span>
+        </button>
 
-        {subTab === "sci" && (
+        {(subTab === "sci" || subTab === "equation") && (
           <button
             type="button"
             className="angle-badge-btn"
@@ -354,9 +553,33 @@ export default function AdvancePanel({
         )}
       </div>
 
+      {modeMenuOpen && (
+        <div className="advance-mode-menu" role="listbox" aria-label="เลือกโหมดขั้นสูง">
+          {ADVANCE_MODES.map((m) => (
+            <button
+              key={m.id}
+              type="button"
+              role="option"
+              aria-selected={subTab === m.id}
+              className={`advance-mode-option ${subTab === m.id ? "is-selected" : ""}`}
+              onClick={() => {
+                setSubTab(m.id);
+                setModeMenuOpen(false);
+              }}
+            >
+              <span className="mode-icon-badge">{m.icon}</span>
+              <span className="mode-option-text">
+                <strong>{m.label}</strong>
+                <small>{m.desc}</small>
+              </span>
+            </button>
+          ))}
+        </div>
+      )}
+
       {subTab === "sci" ? (
         <>
-          <div className="screen" aria-live="polite">
+          <div className={`screen ${isFracActive ? "natural-screen" : ""}`} aria-live="polite">
             {(memoryValue !== 0 || lastAnswer) && (
               <div className="screen-status-row">
                 {memoryValue !== 0 ? (
@@ -373,18 +596,35 @@ export default function AdvancePanel({
                 )}
               </div>
             )}
-            <div className="expression-text">{formattedExpression || "0"}</div>
+
+            {isFracActive ? (
+              <NaturalMathDisplay
+                doc={fracDoc}
+                onSelectCursor={(cursor) => setFracDoc((prev) => (prev ? { ...prev, cursor } : prev))}
+              />
+            ) : (
+              <div className="expression-text">{formattedExpression || "0"}</div>
+            )}
+
             <div
-              className={`result-text ${result === "Error" ? "is-error" : ""} ${
+              className={`result-text ${activeResult === "Error" ? "is-error" : ""} ${
                 !formattedResult && formattedPreview ? "is-preview" : ""
               }`}
             >
-              {formattedResult
-                ? `= ${formattedResult}`
-                : formattedPreview
-                  ? `≈ ${formattedPreview}`
-                  : ""}
+              {formattedResult ? (
+                <>
+                  = {formattedResult}
+                  {exactFractionResult && (
+                    <span className="fraction-pill">({exactFractionResult.text})</span>
+                  )}
+                </>
+              ) : formattedPreview ? (
+                `≈ ${formattedPreview}`
+              ) : (
+                ""
+              )}
             </div>
+
             {sciInfo && (
               <div className="sci-readout-line">
                 <span>{sciInfo.sciText}</span>
@@ -409,8 +649,8 @@ export default function AdvancePanel({
                 onClick={() =>
                   onInsertTextToNote(
                     `${formattedExpression} = ${formattedResult}${
-                      sciInfo ? ` (${sciInfo.sciText})` : ""
-                    }`,
+                      exactFractionResult ? ` (${exactFractionResult.text})` : ""
+                    }${sciInfo ? ` [${sciInfo.sciText}]` : ""}`,
                   )
                 }
               >
@@ -442,6 +682,72 @@ export default function AdvancePanel({
               )}
             </div>
           )}
+
+          {/* 4-Way Cross D-Pad + Fraction button */}
+          <div className="dpad-cluster" role="group" aria-label="เศษส่วนและลูกศรเลื่อนเคอร์เซอร์">
+            <div className="dpad-side-actions">
+              <button
+                type="button"
+                className="btn-sci btn-sci-accent dpad-action-btn"
+                onClick={handleFracInsertFraction}
+                title="พิมพ์เศษส่วนบน–ล่าง (a/b)"
+              >
+                a/b (เศษส่วน)
+              </button>
+              <button
+                type="button"
+                className="btn-sci dpad-action-btn"
+                onClick={() => handleSciTokenButton("tenPow")}
+                title="ใส่ 10^ เช่น 10^-3"
+              >
+                10ˣ (ยกกำลัง 10)
+              </button>
+            </div>
+
+            <div className="dpad-pad" aria-label="ปุ่มทิศทาง">
+              <button
+                type="button"
+                className="dpad-btn dpad-up"
+                onClick={() => setFracDoc((p) => (p ? moveCursor(p, "up") : p))}
+                disabled={!isFracActive}
+                aria-label="ขึ้นไปตัวเศษ"
+                title="ขึ้นไปตัวเศษ (↑)"
+              >
+                ▲
+              </button>
+              <button
+                type="button"
+                className="dpad-btn dpad-left"
+                onClick={() => setFracDoc((p) => (p ? moveCursor(p, "left") : p))}
+                disabled={!isFracActive}
+                aria-label="เลื่อนซ้าย"
+                title="เลื่อนซ้าย (←)"
+              >
+                ◀
+              </button>
+              <span className="dpad-center" aria-hidden="true" />
+              <button
+                type="button"
+                className="dpad-btn dpad-right"
+                onClick={() => setFracDoc((p) => (p ? moveCursor(p, "right") : p))}
+                disabled={!isFracActive}
+                aria-label="เลื่อนขวา"
+                title="เลื่อนขวา (→)"
+              >
+                ▶
+              </button>
+              <button
+                type="button"
+                className="dpad-btn dpad-down"
+                onClick={() => setFracDoc((p) => (p ? moveCursor(p, "down") : p))}
+                disabled={!isFracActive}
+                aria-label="ลงมาตัวส่วน"
+                title="ลงมาตัวส่วน (↓)"
+              >
+                ▼
+              </button>
+            </div>
+          </div>
 
           {/* Memory & Ans compact row */}
           <div className="memory-vat-bar" role="group" aria-label="หน่วยความจำและ Ans">
@@ -478,7 +784,15 @@ export default function AdvancePanel({
             <button
               type="button"
               className="mini-func-btn mini-func-accent"
-              onClick={onRecallAns}
+              onClick={() => {
+                if (isFracActive && lastAnswer) {
+                  for (const ch of String(lastAnswer)) {
+                    handleFracInsertToken(ch);
+                  }
+                } else {
+                  onRecallAns();
+                }
+              }}
               disabled={!lastAnswer}
             >
               Ans
@@ -487,24 +801,16 @@ export default function AdvancePanel({
 
           {/* Scientific & Powers rows */}
           <div className="sci-grid">
-            <button
-              type="button"
-              className="btn-sci"
-              onClick={() => onScientificToken("raw", "(")}
-            >
+            <button type="button" className="btn-sci" onClick={() => handleSciTokenButton("raw", "(")}>
               (
             </button>
-            <button
-              type="button"
-              className="btn-sci"
-              onClick={() => onScientificToken("raw", ")")}
-            >
+            <button type="button" className="btn-sci" onClick={() => handleSciTokenButton("raw", ")")}>
               )
             </button>
             <button
               type="button"
               className="btn-sci btn-sci-accent"
-              onClick={() => onInput("^")}
+              onClick={() => handleSciButton("^")}
               title="ยกกำลัง เช่น 2^10 หรือ 10^-3"
             >
               xʸ
@@ -512,7 +818,7 @@ export default function AdvancePanel({
             <button
               type="button"
               className="btn-sci btn-sci-accent"
-              onClick={() => onScientificToken("tenPow")}
+              onClick={() => handleSciTokenButton("tenPow")}
               title="ใส่ 10^ สำหรับเลขยกกำลัง เช่น 10^-3"
             >
               10ˣ
@@ -520,99 +826,54 @@ export default function AdvancePanel({
             <button
               type="button"
               className="btn-sci btn-sci-accent"
-              onClick={() => onScientificToken("timesTenPow")}
+              onClick={() => handleSciTokenButton("timesTenPow")}
               title="คูณ 10 ยกกำลัง เช่น 5×10^-3"
             >
               ×10ⁿ
             </button>
 
-            <button
-              type="button"
-              className="btn-sci"
-              onClick={() => onScientificToken("square")}
-              title="ยกกำลังสอง"
-            >
+            <button type="button" className="btn-sci" onClick={() => handleSciTokenButton("square")}>
               x²
             </button>
-            <button
-              type="button"
-              className="btn-sci"
-              onClick={() => onScientificToken("func", "√(")}
-              title="รากที่สอง"
-            >
+            <button type="button" className="btn-sci" onClick={() => handleSciTokenButton("func", "√(")}>
               √
             </button>
-            <button
-              type="button"
-              className="btn-sci"
-              onClick={() => onScientificToken("func", "log(")}
-              title="ลอการิทึมฐาน 10"
-            >
+            <button type="button" className="btn-sci" onClick={() => handleSciTokenButton("func", "log(")}>
               log
             </button>
-            <button
-              type="button"
-              className="btn-sci"
-              onClick={() => onScientificToken("func", "ln(")}
-              title="ลอการิทึมฐานธรรมชาติ"
-            >
+            <button type="button" className="btn-sci" onClick={() => handleSciTokenButton("func", "ln(")}>
               ln
             </button>
-            <button
-              type="button"
-              className="btn-sci"
-              onClick={() => onScientificToken("reciprocal")}
-              title="ส่วนกลับ 1/x"
-            >
+            <button type="button" className="btn-sci" onClick={() => handleSciTokenButton("reciprocal")}>
               1/x
             </button>
 
-            <button
-              type="button"
-              className="btn-sci"
-              onClick={() => onScientificToken("func", "sin(")}
-            >
+            <button type="button" className="btn-sci" onClick={() => handleSciTokenButton("func", "sin(")}>
               sin
             </button>
-            <button
-              type="button"
-              className="btn-sci"
-              onClick={() => onScientificToken("func", "cos(")}
-            >
+            <button type="button" className="btn-sci" onClick={() => handleSciTokenButton("func", "cos(")}>
               cos
             </button>
-            <button
-              type="button"
-              className="btn-sci"
-              onClick={() => onScientificToken("func", "tan(")}
-            >
+            <button type="button" className="btn-sci" onClick={() => handleSciTokenButton("func", "tan(")}>
               tan
             </button>
-            <button
-              type="button"
-              className="btn-sci"
-              onClick={() => onScientificToken("const", "π")}
-            >
+            <button type="button" className="btn-sci" onClick={() => handleSciTokenButton("const", "π")}>
               π
             </button>
-            <button
-              type="button"
-              className="btn-sci"
-              onClick={() => onScientificToken("const", "e")}
-            >
+            <button type="button" className="btn-sci" onClick={() => handleSciTokenButton("const", "e")}>
               e
             </button>
           </div>
 
           {/* Standard numeric keypad */}
           <div className="grid grid-compact">
-            <button type="button" className="btn btn-compact btn-action" onClick={onClear}>
+            <button type="button" className="btn btn-compact btn-action" onClick={handleFracClear}>
               AC
             </button>
             <button
               type="button"
               className="btn btn-compact btn-action"
-              onClick={onDelete}
+              onClick={isFracActive ? handleFracDelete : onDelete}
               aria-label="ลบ"
             >
               ⌫
@@ -620,7 +881,7 @@ export default function AdvancePanel({
             <button
               type="button"
               className="btn btn-compact btn-action"
-              onClick={() => onInput("^")}
+              onClick={() => handleSciButton("^")}
               title="เครื่องหมายยกกำลัง ^"
             >
               ^
@@ -628,58 +889,58 @@ export default function AdvancePanel({
             <button
               type="button"
               className="btn btn-compact btn-operator"
-              onClick={() => onInput("÷")}
+              onClick={() => handleSciButton("÷")}
             >
               ÷
             </button>
 
-            <button type="button" className="btn btn-compact" onClick={() => onInput("7")}>
+            <button type="button" className="btn btn-compact" onClick={() => handleSciButton("7")}>
               7
             </button>
-            <button type="button" className="btn btn-compact" onClick={() => onInput("8")}>
+            <button type="button" className="btn btn-compact" onClick={() => handleSciButton("8")}>
               8
             </button>
-            <button type="button" className="btn btn-compact" onClick={() => onInput("9")}>
+            <button type="button" className="btn btn-compact" onClick={() => handleSciButton("9")}>
               9
             </button>
             <button
               type="button"
               className="btn btn-compact btn-operator"
-              onClick={() => onInput("×")}
+              onClick={() => handleSciButton("×")}
             >
               ×
             </button>
 
-            <button type="button" className="btn btn-compact" onClick={() => onInput("4")}>
+            <button type="button" className="btn btn-compact" onClick={() => handleSciButton("4")}>
               4
             </button>
-            <button type="button" className="btn btn-compact" onClick={() => onInput("5")}>
+            <button type="button" className="btn btn-compact" onClick={() => handleSciButton("5")}>
               5
             </button>
-            <button type="button" className="btn btn-compact" onClick={() => onInput("6")}>
+            <button type="button" className="btn btn-compact" onClick={() => handleSciButton("6")}>
               6
             </button>
             <button
               type="button"
               className="btn btn-compact btn-operator"
-              onClick={() => onInput("-")}
+              onClick={() => handleSciButton("-")}
             >
               -
             </button>
 
-            <button type="button" className="btn btn-compact" onClick={() => onInput("1")}>
+            <button type="button" className="btn btn-compact" onClick={() => handleSciButton("1")}>
               1
             </button>
-            <button type="button" className="btn btn-compact" onClick={() => onInput("2")}>
+            <button type="button" className="btn btn-compact" onClick={() => handleSciButton("2")}>
               2
             </button>
-            <button type="button" className="btn btn-compact" onClick={() => onInput("3")}>
+            <button type="button" className="btn btn-compact" onClick={() => handleSciButton("3")}>
               3
             </button>
             <button
               type="button"
               className="btn btn-compact btn-operator"
-              onClick={() => onInput("+")}
+              onClick={() => handleSciButton("+")}
             >
               +
             </button>
@@ -687,26 +948,26 @@ export default function AdvancePanel({
             <button
               type="button"
               className="btn btn-compact btn-zero"
-              onClick={() => onInput("0")}
+              onClick={() => handleSciButton("0")}
             >
               0
             </button>
-            <button type="button" className="btn btn-compact" onClick={() => onInput(".")}>
+            <button type="button" className="btn btn-compact" onClick={() => handleSciButton(".")}>
               .
             </button>
             <button
               type="button"
-              className={`btn btn-compact btn-equal ${isEvaluated ? "is-evaluated" : ""}`}
-              onClick={onEqual}
+              className={`btn btn-compact btn-equal ${activeEvaluated ? "is-evaluated" : ""}`}
+              onClick={isFracActive ? handleFracEqual : onEqual}
             >
               =
             </button>
           </div>
           <p className="keyboard-hint">
-            ตัวอย่าง: กด 10ˣ แล้วกด - 3 = เพื่อคิด 10^-3 (0.001) หรือ 2^10
+            กด a/b เพื่อพิมพ์เศษส่วนบน–ล่าง และใช้ปุ่ม ▲ ▼ ◀ ▶ หรือคลิกที่ช่องเพื่อย้ายตำแหน่ง
           </p>
         </>
-      ) : (
+      ) : subTab === "si" ? (
         /* SI Prefix & Unit Converter Sub-tab */
         <div className="unit-converter-panel">
           <div className="field-group">
@@ -756,7 +1017,7 @@ export default function AdvancePanel({
                 <button
                   type="button"
                   className="text-link-btn"
-                  onClick={() => setUnitAmountText(formatPlainNumber(result, 12))}
+                  onClick={() => setUnitAmountText(formatPlainNumber(activeResult, 12))}
                 >
                   ใช้ผลคิดเลข ({formattedResult})
                 </button>
@@ -926,7 +1187,6 @@ export default function AdvancePanel({
             </div>
           </div>
 
-          {/* All units scale reference table */}
           <div className="watchlist-box">
             <div className="watchlist-header">
               <div>
@@ -973,6 +1233,18 @@ export default function AdvancePanel({
             </div>
           </div>
         </div>
+      ) : subTab === "equation" ? (
+        <EquationModePanel
+          angleMode={angleMode}
+          isActive={isActive && subTab === "equation"}
+          onSaveHistory={onSaveAdvanceHistory}
+          onInsertTextToNote={onInsertTextToNote}
+        />
+      ) : (
+        <BaseNModePanel
+          onSaveHistory={onSaveAdvanceHistory}
+          onInsertTextToNote={onInsertTextToNote}
+        />
       )}
     </div>
   );
